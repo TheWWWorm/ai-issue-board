@@ -1,0 +1,31 @@
+.entries {
+  margin-top: 15px;
+}
+.stack form {
+  max-width: 640px;
+}
+.panel form {
+  margin: 0;
+}
+form.panel {
+  margin-bottom: 16px;
+  max-width: 700px;
+}
+.event {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.event:last-child {
+  border: 0;
+}
+.event time {
+  margin-left: 8px;
+}
+.event p {
+  margin-top: 3px;
+}
+.entries a {
+  font-size: 13px;
+}

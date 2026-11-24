@@ -1,0 +1,47 @@
+# Projects and migration
+
+## Project data
+
+New projects keep their board in `.issue-board/` under the project root. The application also recognizes the earlier `tools/issue_board/` layout. The project's Markdown and GitHub records, status overrides, questions, images and custom entries remain in the owning project. One host serves all computers working on that project.
+
+| File | Contents |
+| --- | --- |
+| sources.json | Project name, manual ID prefix, optional external sources and validation policy |
+| board.json | Tasks, overrides, tags, evidence metadata, bundles, owner questions, claims and attributed stage changes |
+| images/ | Content-addressed PNG, JPEG, GIF and WebP attachments, up to 15 MB each |
+| team.sqlite3 | Worker directory and persistent team messages |
+| issue-board-ids.json | Allocated numbers for an independent folder. A Git checkout uses its common Git directory for worktree-wide allocation |
+| .dev/board/github.json | Refreshable GitHub cache under the project root |
+
+Keep project data in the project or its private backups. Keep a single live SQLite database on the authoritative host's local filesystem. Stop the project server and local writers before taking a full filesystem backup, or use SQLite's online backup API for the message database. Back up the source configuration, task JSON, referenced records, allocation counter and attachments with it.
+
+A minimal source configuration looks like this.
+
+```json
+{
+  "name": "Editorial research",
+  "prefix": "EDIT",
+  "records": [
+    {"path": "reviews/usability.md", "prefix": "UX", "label": "Usability findings", "shapes": ["priority-headings"]}
+  ]
+}
+```
+
+Supported Markdown shapes are `priority-headings`, `tables`, `numbered` and `bullets`. The optional keys `sections`, `bullet_sections`, `open` and `done` select headings or completed items. Use `resolves` to identify a related findings record whose fixes the new record describes. Keep record prefixes distinct from one another, the manual prefix, GH and Q.
+
+Set `github.repo` to an owner/repository string for issue imports. Optional `changelog` and `test_catalog` paths enable source and regression links. Sync only reads GitHub. The GitHub CLI can read issues with comments using the host's existing permissions. The public REST fallback reads issue bodies, labels and comment counts. Source updates retain local decisions and preserve the previous board's source-status override rules.
+
+Generic projects keep issue titles as supplied and can verify tasks without a package. In the original data layout, manual IDs default to CL, game title parsing is enabled and verification requires a package SHA-256 in an evidence note. The explicit settings are `prefix`, `github.parse_game_titles`, `github.title_suffixes` and `require_package_digest`.
+
+## Rehearse an existing project
+
+Run these from the application checkout, substituting real paths. The destination must be a new directory outside the source project.
+
+```sh
+python board.py --project "../Existing Project" stage "../Board Rehearsal"
+python board.py --project "../Board Rehearsal" serve --port 8794 --no-sync --sync-minutes 0
+```
+
+Staging copies board data, pictures, the optional cached GitHub issues, the team database if present, and configured source records. It creates an independent project and leaves the source available to its existing clients. Repo-relative evidence links to other project files will need those files to open in the rehearsal. Changes made during rehearsal belong to the copy. To discard it, stop its server and remove that specific rehearsal directory.
+
+Before an eventual cutover, compare the merged IDs, fields, questions and bundles against the existing reader. Exercise a new issue, a two-worker claim, a message, an owner reply and its attachment on the copy. For production cutover, schedule one writer transition, take a fresh backup and bring the old project launcher and any direct Python callers onto this version together. The old engine launcher continues to operate independently during rehearsal.

@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Issue board</title>
+<style>
+:root {
+  --bg: #f3f4f7; --panel: #ffffff; --ink: #1a2233; --muted: #667085; --line: #dde1e9; --soft: #eef1f6;
+  --accent: #2563eb; --accent-ink: #ffffff; --new: #d97706; --active: #2563eb; --resolved: #16a34a;
+  --fixed: #65a30d; --tested: #0d9488; --verified: var(--resolved);
+  --closed: #8892a4; --p1: #dc2626; --p2: #ea580c; --p3: #64748b; --shadow: 0 8px 30px rgba(16, 24, 40, .16);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #11141a; --panel: #1a1e26; --ink: #e4e8ef; --muted: #98a3b6; --line: #2b313c; --soft: #232934;
+    --accent: #6ea0ff; --accent-ink: #0d1422; --new: #f0a23b; --active: #6ea0ff; --resolved: #4cc27a;
+    --fixed: #a3d65c; --tested: #2dd4bf; --verified: var(--resolved);
+    --closed: #6f7a8c; --p1: #f87171; --p2: #fb923c; --p3: #94a3b8; --shadow: 0 8px 30px rgba(0, 0, 0, .5);
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 11px; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+button.quiet { border-color: transparent; background: none; color: var(--muted); padding: 2px 6px; }
+button.quiet:hover { color: var(--ink); background: var(--soft); }
+input, select, textarea { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+input:focus, select:focus, textarea:focus, button:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.muted { color: var(--muted); }
+.row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.end { justify-content: flex-end; }
+
+header { display: flex; align-items: center; gap: 18px; padding: 9px 20px; background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; white-space: nowrap; }
+header h1 small { font-weight: 400; color: var(--muted); margin-left: 8px; font-size: 12px; }
+nav { display: flex; gap: 2px; }
+nav a { padding: 6px 13px; border-radius: 6px; color: var(--muted); font-weight: 600; }
+nav a:hover { background: var(--soft); text-decoration: none; }
+nav a.on { background: var(--soft); color: var(--ink); box-shadow: inset 0 -2px 0 var(--accent); }
+#sync { font-size: 12px; color: var(--muted); }
+#sync.bad { color: var(--p1); }
+
+#filters { display: flex; align-items: center; gap: 8px; padding: 9px 20px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+#filters input[type=search] { width: 240px; }
+#filters select { max-width: 190px; }
+#filters label { display: flex; align-items: center; gap: 5px; color: var(--muted); }
+.pills { display: flex; gap: 6px; margin-left: auto; }
+.pill { display: flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); font-size: 12.5px; }
+.pill.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.pill b { font-variant-numeric: tabular-nums; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; background: var(--closed); }
+.dot.new { background: var(--new); } .dot.active { background: var(--active); } .dot.fixed { background: var(--fixed); }
+.dot.tested { background: var(--tested); } .dot.verified { background: var(--verified); }
+
+main { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 20px; }
+.kanban { display: grid; grid-template-columns: repeat(6, minmax(190px, 1fr)); gap: 12px; height: 100%; min-width: 1210px; }
+.col { display: flex; flex-direction: column; min-height: 0; background: var(--soft); border-radius: 10px; border: 1px solid transparent; }
+.col.over { border-color: var(--accent); }
+.col h2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 12px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.count { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.cards { flex: 1; overflow: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 7px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
+.card:hover { border-color: var(--accent); }
+.card .title { margin: 4px 0; overflow-wrap: anywhere; }
+.card .meta { font-size: 12px; color: var(--muted); }
+.more { margin: 2px 0 4px; color: var(--muted); }
+.id { font: 600 12px ui-monospace, Consolas, monospace; color: var(--muted); white-space: nowrap; }
+.id.github { color: var(--accent); }
+.pri { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 0 5px; color: #fff; background: var(--p3); }
+.pri.p1 { background: var(--p1); } .pri.p2 { background: var(--p2); }
+.chip { font-size: 11.5px; border-radius: 999px; padding: 1px 8px; background: var(--soft); border: 1px solid var(--line); max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip.bundle { border-color: var(--accent); color: var(--accent); background: none; }
+
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; white-space: nowrap; user-select: none; background: var(--soft); }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--soft); }
+td.t { overflow-wrap: anywhere; }
+td.n { white-space: nowrap; }
+
+.bundles { display: grid; gap: 12px; max-width: 1100px; }
+.bundle { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.bundle h3 { margin: 0; font-size: 15px; }
+.bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--soft); margin: 9px 0 6px; }
+.bar i { display: block; } .bar .new { background: var(--new); } .bar .active { background: var(--active); }
+.bar .fixed { background: var(--fixed); } .bar .tested { background: var(--tested); }
+.bar .verified { background: var(--verified); } .bar .closed { background: var(--closed); }
+.member { display: flex; gap: 8px; align-items: baseline; padding: 3px 4px; border-radius: 5px; cursor: pointer; }
+.member:hover { background: var(--soft); }
+.member .dot { align-self: center; }
+
+#detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(640px, 100vw); background: var(--panel); border-left: 1px solid var(--line); box-shadow: var(--shadow); overflow: auto; padding: 14px 20px 40px; transform: translateX(105%); transition: transform .16s ease; z-index: 10; }
+#detail.open { transform: none; }
+#detail h2 { margin: 8px 0 12px; font-size: 19px; line-height: 1.3; overflow-wrap: anywhere; }
+#detail h4 { margin: 20px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.fields { display: grid; grid-template-columns: 110px 1fr; gap: 7px 12px; align-items: center; }
+.fields > span:nth-child(odd) { color: var(--muted); }
+.fields select, .fields input { width: 100%; max-width: 330px; }
+.body { background: var(--soft); border-radius: 8px; padding: 2px 14px; overflow-wrap: anywhere; }
+.body p { white-space: pre-wrap; margin: 10px 0; }
+.body img { max-width: 100%; border-radius: 6px; display: block; margin: 6px 0; }
+.body pre, code { font: 12.5px ui-monospace, Consolas, monospace; }
+.body pre { overflow: auto; padding: 8px; background: var(--panel); border-radius: 6px; }
+code { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.linkrow { display: flex; gap: 8px; align-items: center; padding: 2px 0; overflow-wrap: anywhere; }
+.note { border-left: 3px solid var(--line); padding: 2px 0 2px 10px; margin: 8px 0; }
+.note .who { font-size: 12px; color: var(--muted); }
+.note p { margin: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.inline { display: flex; gap: 6px; margin-top: 6px; }
+.inline input { flex: 1; }
+textarea { width: 100%; resize: vertical; }
+
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); width: min(480px, 92vw); box-shadow: var(--shadow); padding: 18px 20px; }
+dialog::backdrop { background: rgba(10, 14, 22, .45); }
+dialog h3 { margin: 0 0 12px; }
+dialog label { display: grid; gap: 4px; margin-bottom: 10px; color: var(--muted); }
+dialog input, dialog select, dialog textarea { width: 100%; color: var(--ink); }
+#toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: 8px 16px; border-radius: 8px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 30; max-width: 80vw; }
+#toast.show { opacity: 1; }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+nav a .count { display: inline-block; min-width: 18px; margin-left: 5px; padding: 0 5px; border-radius: 9px; background: var(--new); color: #fff; font-size: 11px; font-weight: 700; text-align: center; }
+.questions { max-width: 920px; margin: 0 auto; padding: 14px 16px 40px; display: grid; gap: 12px; }
+.question { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--new); border-radius: 8px; padding: 12px 14px; }
+.question.answered { border-left-color: var(--resolved); }
+.question.closed { border-left-color: var(--line); opacity: .75; }
+.question h3 { margin: 0; font-size: 15px; overflow-wrap: anywhere; }
+.question .state { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 9px; border: 1px solid currentColor; white-space: nowrap; }
+.question .state.open { color: var(--new); }
+.question .state.answered { color: var(--resolved); }
+.question .state.closed { color: var(--muted); }
+.question .entries { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
+.question .entry { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; max-width: 100%; }
+.question .entry:hover { border-color: var(--accent); }
+.question .entry span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; }
+.question .reply { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+.question .reply.owner { background: var(--soft); border-radius: 6px; border-top: 0; padding: 6px 10px; }
+.question .reply .who { font-size: 12px; color: var(--muted); }
+.question textarea { width: 100%; min-height: 70px; margin-top: 8px; color: var(--ink); }
+.question .options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.question .options button { text-align: left; white-space: normal; }
+.shots { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.shot { position: relative; display: inline-block; }
+.shot img { display: block; max-height: 160px; max-width: min(100%, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
+.shot button { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
+.attach { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
+.attach .hint { font-size: 12px; color: var(--muted); }
+.dropping { outline: 2px dashed var(--accent); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Issue board<small id="repo"></small></h1>
+  <nav id="tabs">
+    <a data-view="board" href="#board">Board</a>
+    <a data-view="list" href="#list">List</a>
+    <a data-view="bundles" href="#bundles">Bundles</a>
+    <a data-view="questions" href="#questions" title="Questions waiting for your answer">Questions to me<span class="count" id="qcount" hidden></span></a>
+  </nav>
+  <span class="grow"></span>
+  <a href="/">Issue Lab</a>
+  <span id="sync"></span>
+  <button id="syncnow" title="Fetch the GitHub issues again">Sync now</button>
+  <button id="newitem" class="primary">New entry</button>
+</header>
+<div id="filters">
+  <input id="f-q" type="search" placeholder="Search id, title, area, tag  ( / )">
+  <select id="f-source" title="Where the entry comes from"></select>
+  <select id="f-area" title="Area"></select>
+  <select id="f-pri" title="Priority"></select>
+  <select id="f-bundle" title="Bundle"></select>
+  <select id="f-type" title="Type"></select>
+  <label><input id="f-open" type="checkbox"> Hide closed</label>
+  <button id="f-clear" class="quiet">Clear</button>
+  <div class="pills" id="pills"></div>
+</div>
+<main id="main"></main>
+<aside id="detail" aria-label="Entry"></aside>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+const STATUSES = ['new', 'active', 'fixed', 'tested', 'verified', 'closed'];
+const ADDRESSED = ['fixed', 'tested', 'verified', 'closed'];
+const LABEL = {new: 'New', active: 'Active', fixed: 'Fixed in source', tested: 'Passed in editor',
+               verified: 'Passed in package', closed: 'Closed'};
+const HINT = {
+  new: 'Caught; nobody is on it yet',
+  active: 'Being worked on',
+  fixed: 'Changed in source and its regression passes; not yet run in the game',
+  tested: 'Passed in an editor or development game run; no packaged check yet',
+  verified: 'Passed on a packaged build (its note names the package SHA-256)',
+  closed: 'Done',
+};
+const FILTERS = ['q', 'source', 'area', 'pri', 'bundle', 'type', 'open', 'status'];
+const S = {items: [], byId: {}, bundles: [], questions: [], drafts: {}, shots: {}, qshow: 'waiting', meta: {}, rev: '', view: 'board', f: {}, sel: null, full: null,
+           limit: {}, sort: {key: 'updated', dir: -1}, rows: 200};
+const $ = (selector) => document.querySelector(selector);
+
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props || {})) {
+    if (value == null || value === false) continue;
+    if (key === 'class') node.className = value;
+    else if (key === 'text') node.textContent = value;
+    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+    else if (key in node) node[key] = value;
+    else node.setAttribute(key, value);
+  }
+  for (const kid of kids.flat(3)) if (kid != null && kid !== false) node.append(kid);
+  return node;
+}
+
+function fill(node, ...kids) {
+  node.replaceChildren(...kids.flat(3).filter((kid) => kid != null && kid !== false));
+}
+
+async function api(method, url, body) {
+  const write = method !== 'GET';
+  const reply = await fetch(url, {
+    method, headers: write ? {'Content-Type': 'application/json'} : {},
+    body: write ? JSON.stringify(body || {}) : undefined,
+  });
+  const data = await reply.json().catch(() => ({}));
+  if (!reply.ok) throw new Error(data.error || reply.statusText);
+  return data;
+}
+
+function toast(message) {
+  const box = $('#toast');
+  box.textContent = message;
+  box.classList.add('show');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => box.classList.remove('show'), 3500);
+}
+
+async function attempt(work) {
+  try { return await work(); } catch (error) { toast(error.message); return null; }
+}
+
+// ---- state and address ----------------------------------------------------
+
+function readHash() {
+  const [view, query] = location.hash.slice(1).split('?');
+  const params = new URLSearchParams(query || '');
+  S.view = ['board', 'list', 'bundles', 'questions'].includes(view) ? view : 'board';
+  for (const key of FILTERS) S.f[key] = params.get(key) || '';
+  S.sel = params.get('item');
+}
+
+function writeHash(push) {
+  const params = new URLSearchParams();
+  for (const key of FILTERS) if (S.f[key]) params.set(key, S.f[key]);
+  if (S.sel) params.set('item', S.sel);
+  const hash = '#' + S.view + (params.toString() ? '?' + params : '');
+  if (hash === location.hash) return;
+  if (push) location.hash = hash; else history.replaceState(null, '', hash);
+}
+
+async function refresh() {
+  const snap = await api('GET', '/api/board');
+  S.items = snap.items;
+  S.byId = Object.fromEntries(snap.items.map((item) => [item.id, item]));
+  S.bundles = snap.bundles;
+  S.questions = snap.questions || [];
+  S.meta = snap.meta;
+  S.rev = snap.rev;
+  fillFilters();
+  render();
+}
+
+const bundleOf = (id) => S.bundles.find((bundle) => bundle.id === id);
+const sourceName = (item) => item.source === 'github' ? 'GitHub' : item.source === 'record' ? item.record_label
+  : item.source === 'manual' ? 'Board' : 'Source entry gone';
+
+function matches(item) {
+  const f = S.f;
+  if (f.source && item.source !== f.source && item.record !== f.source) return false;
+  if (f.area && item.area !== f.area) return false;
+  if (f.pri && String(item.priority || 0) !== f.pri) return false;
+  if (f.bundle && (f.bundle === '-' ? item.bundle : item.bundle !== f.bundle)) return false;
+  if (f.type && item.type !== f.type) return false;
+  if (f.open && item.status === 'closed') return false;
+  if (f.status && item.status !== f.status) return false;
+  if (f.q) {
+    const bundle = bundleOf(item.bundle);
+    const text = [item.id, item.title, item.raw_title, item.area, (item.tags || []).join(' '), bundle && bundle.title]
+      .join(' ').toLowerCase();
+    for (const word of f.q.toLowerCase().split(/\s+/)) if (word && !text.includes(word)) return false;
+  }
+  return true;
+}
+
+function urgency(a, b) {
+  return (a.priority || 9) - (b.priority || 9) || (b.updated || '').localeCompare(a.updated || '')
+    || a.id.localeCompare(b.id, undefined, {numeric: true});
+}
+
+// ---- filter bar -----------------------------------------------------------
+
+function options(select, first, rows, value) {
+  select.replaceChildren(el('option', {value: '', text: first}),
+    ...rows.map(([key, text]) => el('option', {value: key, text})));
+  select.value = rows.some(([key]) => key === value) ? value : '';
+}
+
+function fillFilters() {
+  const sources = [];
+  if (S.items.some((item) => item.source === 'github')) sources.push(['github', 'GitHub issues']);
+  for (const record of S.meta.records || []) if (record.count) sources.push([record.prefix, record.label]);
+  if (S.items.some((item) => item.source === 'manual')) sources.push(['manual', 'Board entries']);
+  options($('#f-source'), 'All sources', sources, S.f.source);
+  const scoped = S.items.filter((item) => !S.f.source || item.source === S.f.source || item.record === S.f.source);
+  const areas = [...new Set(scoped.map((item) => item.area).filter(Boolean))].sort();
+  options($('#f-area'), 'All areas', areas.map((area) => [area, area]), S.f.area);
+  options($('#f-pri'), 'Any priority', [['1', 'P1'], ['2', 'P2'], ['3', 'P3'], ['4', 'P4'], ['0', 'No priority']], S.f.pri);
+  options($('#f-bundle'), 'Any bundle', [['-', 'Not in a bundle'], ...S.bundles.map((b) => [b.id, b.title])], S.f.bundle);
+  options($('#f-type'), 'Any type', (S.meta.types || []).map((type) => [type, type]), S.f.type);
+  $('#f-q').value = S.f.q || '';
+  $('#f-open').checked = !!S.f.open;
+}
+
+function bindFilters() {
+  const set = (key, value) => { S.f[key] = value; S.limit = {}; S.rows = 200; writeHash(false); render(); };
+  $('#f-q').addEventListener('input', (event) => set('q', event.target.value));
+  $('#f-source').addEventListener('change', (event) => { S.f.area = ''; set('source', event.target.value); fillFilters(); });
+  $('#f-area').addEventListener('change', (event) => set('area', event.target.value));
+  $('#f-pri').addEventListener('change', (event) => set('pri', event.target.value));
+  $('#f-bundle').addEventListener('change', (event) => set('bundle', event.target.value));
+  $('#f-type').addEventListener('change', (event) => set('type', event.target.value));
+  $('#f-open').addEventListener('change', (event) => set('open', event.target.checked ? '1' : ''));
+  $('#f-clear').addEventListener('click', () => { S.f = {}; S.limit = {}; writeHash(false); fillFilters(); render(); });
+  $('#syncnow').addEventListener('click', async () => {
+    $('#syncnow').disabled = true;
+    const done = await attempt(() => api('POST', '/api/sync'));
+    $('#syncnow').disabled = false;
+    await refresh();
+    if (done) toast(`${done.issues} GitHub issues refreshed`);
+  });
+  $('#newitem').addEventListener('click', newEntry);
+  document.addEventListener('keydown', (event) => {
+    const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (event.key === 'Escape' && S.sel && !$('#dlg').open) closeDetail();
+    if (event.key === '/' && !typing) { event.preventDefault(); $('#f-q').focus(); }
+  });
+}
+
+// ---- views ----------------------------------------------------------------
+
+function render() {
+  for (const tab of document.querySelectorAll('#tabs a')) {
+    tab.classList.toggle('on', tab.dataset.view === S.view);
+  }
+  $('#repo').textContent = S.meta.repo || '';
+  renderSync();
+  const items = S.items.filter(matches).sort(urgency);
+  const everyStatus = S.items.filter((item) => matches({...item, status: S.f.status || item.status}));
+  $('#pills').replaceChildren(...STATUSES.map((status) => el('button', {
+    class: 'pill' + (S.f.status === status ? ' on' : ''), title: HINT[status] + ' (click to show only these)',
+    onclick: () => { S.f.status = S.f.status === status ? '' : status; writeHash(false); render(); },
+  }, el('span', {class: 'dot ' + status}), LABEL[status],
+  el('b', {text: everyStatus.filter((item) => item.status === status).length}))));
+  const main = $('#main');
+  const keep = main.scrollTop;
+  const waiting = S.questions.filter((q) => q.state === 'open').length;
+  $('#qcount').hidden = !waiting;
+  $('#qcount').textContent = waiting;
+  $('#filters').style.display = S.view === 'questions' ? 'none' : '';
+  main.replaceChildren(S.view === 'board' ? boardView(items) : S.view === 'list' ? listView(items)
+    : S.view === 'questions' ? questionsView() : bundlesView(items));
+  main.scrollTop = keep;
+}
+
+function renderSync() {
+  const box = $('#sync');
+  const missing = (S.meta.records || []).filter((record) => record.missing);
+  let text = 'GitHub not synced yet';
+  if (S.meta.synced) {
+    const minutes = Math.max(0, Math.round((Date.now() - Date.parse(S.meta.synced)) / 60000));
+    text = 'GitHub synced ' + (minutes < 1 ? 'just now' : minutes < 90 ? `${minutes} min ago`
+      : when(S.meta.synced));
+  }
+  if (missing.length) text += ` · ${missing.length} record${missing.length > 1 ? 's' : ''} not found`;
+  // The page is read from disk on every load, the server's code only when it started.
+  const stale = S.meta.stale_server !== false;
+  box.textContent = S.meta.sync_error ? S.meta.sync_error
+    : stale ? 'The board server runs older code than this page: restart `python tools/board.py serve`' : text;
+  box.title = missing.map((record) => record.path).join('\n');
+  box.classList.toggle('bad', !!S.meta.sync_error || stale);
+}
+
+function idChip(item) {
+  return el('span', {class: 'id ' + item.source, text: item.id, title: sourceName(item)});
+}
+
+function bundleChip(id) {
+  const bundle = bundleOf(id);
+  return bundle && el('span', {class: 'chip bundle', text: bundle.title, title: 'Bundle: ' + bundle.title});
+}
+
+function priority(item) {
+  return item.priority && el('span', {class: 'pri p' + item.priority, text: 'P' + item.priority});
+}
+
+function card(item) {
+  const facts = [item.area, item.build && 'reported in ' + item.build, item.source === 'record' && item.record_label]
+    .filter(Boolean).join(' · ');
+  return el('article', {
+    class: 'card', draggable: true, tabIndex: 0,
+    ondragstart: (event) => event.dataTransfer.setData('text/plain', item.id),
+    onclick: () => openItem(item.id),
+    onkeydown: (event) => { if (event.key === 'Enter') openItem(item.id); },
+  },
+  el('div', {class: 'row'}, idChip(item), priority(item), el('span', {class: 'grow'}), bundleChip(item.bundle)),
+  el('div', {class: 'title', text: item.title}),
+  el('div', {class: 'row meta'}, el('span', {text: facts}), el('span', {class: 'grow'}),
+    item.overridden && el('span', {text: 'set here', title: 'This status was set on the board, not by the source'}),
+    item.has_fix && el('span', {text: 'fix record', title: 'A fix record answers this finding'}),
+    item.notes_count > 0 && el('span', {text: `${item.notes_count} note${item.notes_count > 1 ? 's' : ''}`})));
+}
+
+function boardView(items) {
+  const wrap = el('div', {class: 'kanban'});
+  for (const status of STATUSES) {
+    const mine = items.filter((item) => item.status === status);
+    const limit = S.limit[status] || 40;
+    const column = el('section', {
+      class: 'col',
+      ondragover: (event) => { event.preventDefault(); column.classList.add('over'); },
+      ondragleave: (event) => { if (!column.contains(event.relatedTarget)) column.classList.remove('over'); },
+      ondrop: (event) => {
+        event.preventDefault();
+        column.classList.remove('over');
+        const id = event.dataTransfer.getData('text/plain');
+        if (S.byId[id] && S.byId[id].status !== status) change(id, {status});
+      },
+    },
+    el('h2', {title: HINT[status]}, el('span', {class: 'dot ' + status}), LABEL[status],
+      el('span', {class: 'count', text: mine.length})),
+    el('div', {class: 'cards'}, mine.slice(0, limit).map(card),
+      mine.length > limit && el('button', {
+        class: 'more', text: `Show more (${mine.length - limit} hidden)`,
+        onclick: () => { S.limit[status] = limit + 60; render(); },
+      })));
+    wrap.append(column);
+  }
+  return wrap;
+}
+
+const COLUMNS = [
+  ['id', 'ID'], ['title', 'Title'], ['status', 'Status'], ['priority', 'Pri'], ['area', 'Area'],
+  ['bundle', 'Bundle'], ['source', 'Source'], ['updated', 'Updated'],
+];
+
+function listView(items) {
+  const {key, dir} = S.sort;
+  const value = (item) => key === 'status' ? STATUSES.indexOf(item.status) : key === 'priority' ? item.priority || 9
+    : key === 'bundle' ? (bundleOf(item.bundle) || {}).title || '￿' : key === 'source' ? sourceName(item)
+    : item[key] || '';
+  const sorted = [...items].sort((a, b) => {
+    const x = value(a), y = value(b);
+    return dir * (typeof x === 'number' ? x - y : String(x).localeCompare(String(y), undefined, {numeric: true}));
+  });
+  if (!sorted.length) return el('div', {class: 'empty', text: 'Nothing matches these filters.'});
+  return el('div', {},
+    el('table', {},
+      el('thead', {}, el('tr', {}, COLUMNS.map(([name, text]) => el('th', {
+        text: text + (key === name ? (dir > 0 ? ' ▲' : ' ▼') : ''),
+        onclick: () => { S.sort = {key: name, dir: key === name ? -dir : 1}; render(); },
+      })))),
+      el('tbody', {}, sorted.slice(0, S.rows).map((item) => el('tr', {onclick: () => openItem(item.id)},
+        el('td', {class: 'n'}, idChip(item)),
+        el('td', {class: 't', text: item.title}),
+        el('td', {class: 'n'}, el('span', {class: 'dot ' + item.status}), ' ' + LABEL[item.status]),
+        el('td', {class: 'n'}, priority(item)),
+        el('td', {text: item.area}),
+        el('td', {}, bundleChip(item.bundle)),
+        el('td', {class: 'n', text: sourceName(item)}),
+        el('td', {class: 'n', text: day(item.updated)}))))),
+    sorted.length > S.rows && el('button', {
+      class: 'more', text: `Show more (${sorted.length - S.rows} hidden)`,
+      onclick: () => { S.rows += 300; render(); },
+    }));
+}
+
+function bundlesView(items) {
+  const filtered = FILTERS.some((key) => S.f[key]);
+  const shown = new Set(items.map((item) => item.id));
+  const members = {};
+  for (const item of S.items) if (item.bundle) (members[item.bundle] = members[item.bundle] || []).push(item);
+  const open = (id) => (members[id] || []).filter((item) => item.status === 'new' || item.status === 'active').length;
+  const wrap = el('div', {class: 'bundles'},
+    el('div', {class: 'row'},
+      el('button', {class: 'primary', text: 'New bundle', onclick: newBundle}),
+      el('span', {class: 'muted', text: 'A bundle groups reports of the same problem, so one fix answers all of them.'})));
+  const bundles = [...S.bundles].sort((a, b) => open(b.id) - open(a.id) || a.title.localeCompare(b.title));
+  for (const bundle of bundles) {
+    const mine = (members[bundle.id] || []).sort(urgency);
+    if (filtered && !mine.some((item) => shown.has(item.id))) continue;
+    const addressed = mine.filter((item) => ADDRESSED.includes(item.status)).length;
+    wrap.append(el('section', {class: 'bundle'},
+      el('div', {class: 'row'},
+        el('h3', {text: bundle.title}), el('span', {class: 'id', text: bundle.id}), el('span', {class: 'grow'}),
+        el('button', {class: 'quiet', text: 'Edit', onclick: () => editBundle(bundle)}),
+        el('button', {class: 'quiet', text: 'Add link', onclick: () => linkBundle(bundle)}),
+        el('button', {class: 'quiet', text: 'Delete', onclick: () => dropBundle(bundle, mine.length)})),
+      bundle.description && el('p', {class: 'muted', text: bundle.description, style: 'margin:4px 0 0'}),
+      el('div', {class: 'bar'}, STATUSES.map((status) => el('i', {
+        class: status, style: `width:${mine.length ? 100 * mine.filter((i) => i.status === status).length / mine.length : 0}%`,
+      }))),
+      el('div', {class: 'muted', text: mine.length ? `${addressed} of ${mine.length} addressed` : 'No entries yet'}),
+      (bundle.links || []).map((link, index) => el('div', {class: 'linkrow'}, anchor(link.title, link.url, ''),
+        el('button', {class: 'quiet', text: '✕', title: 'Remove link', onclick: async () => {
+          await attempt(() => api('PATCH', '/api/bundles/' + encodeURIComponent(bundle.id), {remove_link: index}));
+          refresh();
+        }}))),
+      el('div', {style: 'margin-top:6px'}, mine.map((item) => el('div', {class: 'member', onclick: () => openItem(item.id)},
+        el('span', {class: 'dot ' + item.status, title: LABEL[item.status]}), idChip(item), priority(item),
+        el('span', {text: item.title}))))));
+  }
+  if (!S.bundles.length) wrap.append(el('div', {class: 'empty', text: 'No bundles yet. Open an entry and use “Similar entries” to start one.'}));
+  return wrap;
+}
+
+// ---- questions to the owner -------------------------------------------------
+
+const QSTATE = {open: 'Waiting for you', answered: 'You replied', closed: 'Closed'};
+
+// ---- pictures (stored by the board under images/, shown from /images/NAME) --
+
+function shots(files, remove) {
+  if (!files || !files.length) return null;
+  return el('div', {class: 'shots'}, files.map((file, index) => el('span', {class: 'shot'},
+    el('a', {href: '/images/' + encodeURIComponent(file), target: '_blank', rel: 'noopener', title: 'Open full size'},
+      el('img', {src: '/images/' + encodeURIComponent(file), alt: 'attached image', loading: 'lazy'})),
+    remove && el('button', {class: 'quiet', text: '✕', title: 'Remove picture', onclick: () => remove(index)}))));
+}
+
+async function shrink(file) {
+  // Screenshots arrive as large PNGs (or BMP); WebP keeps them readable at a fraction of the size in Git.
+  if (['image/gif', 'image/jpeg', 'image/webp'].includes(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const canvas = Object.assign(document.createElement('canvas'), {width: bitmap.width, height: bitmap.height});
+    canvas.getContext('2d').drawImage(bitmap, 0, 0);
+    const webp = await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.92));
+    if (webp && webp.type === 'image/webp' && (webp.size < file.size || file.type !== 'image/png')) return webp;
+  } catch (error) { /* not decodable here: let the board judge the original */ }
+  return file;
+}
+
+async function upload(file) {
+  const blob = await shrink(file);
+  const data = await new Promise((done, fail) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result);
+    reader.onerror = () => fail(new Error('Could not read ' + (file.name || 'the picture')));
+    reader.readAsDataURL(blob);
+  });
+  return (await api('POST', '/api/images', {data})).file;
+}
+
+function picturesOf(transfer) {
+  return [...(transfer ? transfer.files || [] : [])].filter((file) => file.type.startsWith('image/'));
+}
+
+// Picker button, drag-and-drop onto `zone` and Ctrl+V into `zone` all end in add(fileNames). A zone that is
+// re-rendered in place (the entry panel) keeps one set of listeners, aimed at the latest add.
+function attacher(zone, add) {
+  const take = zone.takePictures = async (files) => {
+    if (!files.length) return;
+    const names = [];
+    for (const file of files) {
+      const name = await attempt(() => upload(file));
+      if (name) names.push(name);
+    }
+    if (names.length) add(names);
+  };
+  if (zone.picturesWired) return attachButton(take);
+  zone.picturesWired = true;
+  zone.addEventListener('paste', (event) => {
+    const files = picturesOf(event.clipboardData);
+    if (!files.length) return;
+    event.preventDefault();
+    zone.takePictures(files);
+  });
+  zone.addEventListener('dragover', (event) => {
+    if (![...event.dataTransfer.types].includes('Files')) return;
+    event.preventDefault();
+    zone.classList.add('dropping');
+  });
+  zone.addEventListener('dragleave', (event) => { if (!zone.contains(event.relatedTarget)) zone.classList.remove('dropping'); });
+  zone.addEventListener('drop', (event) => {
+    zone.classList.remove('dropping');
+    const files = picturesOf(event.dataTransfer);
+    if (!files.length) return;
+    event.preventDefault();
+    zone.takePictures(files);
+  });
+  return attachButton(take);
+}
+
+function attachButton(take) {
+  const input = el('input', {type: 'file', accept: 'image/*', multiple: true, hidden: true,
+    onchange: () => { take([...input.files]); input.value = ''; }});
+  return el('span', {class: 'attach'}, input,
+    el('button', {class: 'quiet', type: 'button', text: '📎 Attach image', onclick: () => input.click()}),
+    el('span', {class: 'hint', text: 'or drop a picture here, or paste it with Ctrl+V'}));
+}
+
+// A picture dropped beside a drop zone would otherwise open in the tab and lose the drafts.
+for (const kind of ['dragover', 'drop']) {
+  window.addEventListener(kind, (event) => {
+    if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) event.preventDefault();
+  });
+}
+
+function when(at) {
+  const date = at ? new Date(at) : null;
+  if (!date || isNaN(date)) return at || '';
+  return [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':') + ' ' + day(at);
+}
+
+// The board stores UTC ("...Z"); everything shown is in the viewer's own time zone (2026-11-24: notes showed UTC),
+// in the owner's format "13:05 24-Nov-2026": 24-hour, no AM/PM, the same in every browser locale.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function day(at) {
+  const date = at ? new Date(at) : null;
+  if (!date || isNaN(date)) return (at || '').slice(0, 10);
+  return `${String(date.getDate()).padStart(2, '0')}-${MONTHS[date.getMonth()]}-${date.getFullYear()}`;
+}
+
+function questionsView() {
+  const order = {open: 0, answered: 1, closed: 2};
+  const shown = S.questions.filter((q) => S.qshow === 'all' || (S.qshow === 'waiting' ? q.state === 'open' : q.state !== 'closed'))
+    .sort((a, b) => order[a.state] - order[b.state] || b.asked_at.localeCompare(a.asked_at) || b.id.slice(2) - a.id.slice(2));
+  const count = (test) => S.questions.filter(test).length;
+  const wrap = el('div', {class: 'questions'},
+    el('div', {class: 'row'},
+      [['waiting', 'Waiting for you', (q) => q.state === 'open'], ['current', 'Not closed', (q) => q.state !== 'closed'],
+       ['all', 'All', () => true]].map(([key, text, test]) => el('button', {
+        class: 'pill' + (S.qshow === key ? ' on' : ''), onclick: () => { S.qshow = key; render(); },
+      }, text, el('b', {text: count(test)}))),
+      el('span', {class: 'grow'}),
+      el('span', {class: 'muted', text: 'Questions the agents need you to decide. Your reply is saved with its time; they read it from the board.'})));
+  for (const q of shown) wrap.append(questionCard(q));
+  if (!shown.length) wrap.append(el('div', {class: 'empty', text: S.qshow === 'waiting' ? 'Nothing is waiting for your answer.' : 'No questions.'}));
+  return wrap;
+}
+
+function questionCard(q) {
+  const box = el('textarea', {placeholder: q.state === 'open' ? 'Your answer…' : 'Add to your answer…',
+    value: S.drafts[q.id] || '', oninput: () => { S.drafts[q.id] = box.value; }});
+  const pending = S.shots[q.id] || [];
+  const drafted = el('div');
+  const showDrafted = () => fill(drafted, shots(S.shots[q.id] || [], (index) => {
+    S.shots[q.id].splice(index, 1);
+    showDrafted();
+  }));
+  showDrafted();
+  const send = async () => {
+    const images = S.shots[q.id] || [];
+    if (!box.value.trim() && !images.length) return toast('Write a reply or attach a picture first');
+    const done = await attempt(() => api('POST', `/api/questions/${encodeURIComponent(q.id)}/replies`,
+      {text: box.value, images}));
+    if (!done) return;
+    delete S.drafts[q.id];
+    delete S.shots[q.id];
+    toast('Reply saved for ' + q.id);
+    refresh();
+  };
+  const card = el('section', {class: 'question ' + q.state, id: 'q-' + q.id},
+    el('div', {class: 'row'},
+      el('span', {class: 'id', text: q.id}), el('h3', {text: q.title}), el('span', {class: 'grow'}),
+      el('span', {class: 'state ' + q.state, text: QSTATE[q.state]})),
+    el('div', {class: 'muted', style: 'font-size:12px;margin-top:2px',
+      text: `Asked ${when(q.asked_at)} by ${q.asked_by}` + (q.answered_at ? ` · you replied ${when(q.answered_at)}` : '')}),
+    q.items.length ? el('div', {class: 'entries'}, q.items.map((id) => {
+      const item = S.byId[id];
+      return el('span', {class: 'entry', title: 'Open ' + id, onclick: () => openItem(id)},
+        item ? el('span', {class: 'dot ' + item.status, title: LABEL[item.status]}) : null,
+        item ? idChip(item) : el('span', {class: 'id', text: id}), el('span', {text: item ? item.title : '(entry not found)'}));
+    })) : null,
+    rich(q.context),
+    shots(q.images),
+    q.links.length ? el('div', {}, q.links.map((link) => el('div', {class: 'linkrow'}, anchor(link.title || link.url, link.url, '')))) : null,
+    q.replies.map((reply) => el('div', {class: 'reply ' + reply.role + (reply.asks === false ? ' update' : '')},
+      el('div', {class: 'who', text: (reply.role === 'owner' ? 'You' : reply.by) + ' · ' + when(reply.at)
+        + (reply.asks === false ? ' · update, no answer needed' : '')}), rich(reply.text),
+      shots(reply.images))),
+    q.state !== 'closed' && q.options.length > 0 && el('div', {class: 'options'},
+      el('span', {class: 'muted', text: 'Suggested:'}),
+      q.options.map((option) => el('button', {class: 'quiet', text: option, title: 'Put this in the reply box',
+        onclick: () => { box.value = box.value ? box.value + '\n' + option : option; S.drafts[q.id] = box.value; box.focus(); }}))),
+    box,
+    drafted,
+    el('div', {class: 'row end', style: 'margin-top:6px'},
+      el('span', {class: 'attach-slot'}), el('span', {class: 'grow'}),
+      el('button', {class: 'quiet', text: q.state === 'closed' ? 'Reopen' : 'Close without reply', onclick: async () => {
+        await attempt(() => api('PATCH', '/api/questions/' + encodeURIComponent(q.id), {closed: q.state !== 'closed'}));
+        refresh();
+      }}),
+      el('button', {class: 'primary', text: 'Reply', onclick: send})));
+  card.querySelector('.attach-slot').replaceWith(attacher(card, (names) => {
+    S.shots[q.id] = [...new Set([...(S.shots[q.id] || pending), ...names])];
+    showDrafted();
+  }));
+  return card;
+}
+
+// ---- text rendering (nothing from a source is ever inserted as HTML) ------
+
+function target(url, base) {
+  if (/^https?:\/\//i.test(url)) return url;
+  if (url.startsWith('#') || /^[a-z][\w+.-]*:/i.test(url)) return null;
+  const [path, fragment] = url.split('#');
+  const parts = base ? base.split('/').slice(0, -1) : [];
+  for (const piece of path.split('/')) {
+    if (piece === '..') parts.pop(); else if (piece && piece !== '.') parts.push(piece);
+  }
+  return '/file?path=' + encodeURIComponent(parts.join('/')) + (fragment ? '#' + fragment : '');
+}
+
+function anchor(text, url, base) {
+  const href = target(url, base);
+  return href ? el('a', {href, target: '_blank', rel: 'noopener noreferrer', text}) : document.createTextNode(text);
+}
+
+function picture(url, alt) {
+  const hosted = /^https:\/\/(github\.com\/user-attachments\/|([a-z-]+\.)?user-images\.githubusercontent\.com\/)/.test(url);
+  if (!hosted) return anchor(alt || url, url, '');
+  return el('a', {href: url, target: '_blank', rel: 'noopener noreferrer'},
+    el('img', {src: url, alt: alt || 'attached image', loading: 'lazy', referrerPolicy: 'no-referrer'}));
+}
+
+const INLINE = /(`[^`\n]+`)|(!?)\[([^\]\n]*)\]\(([^)\s]+)\)|<img\b[^>]*?src="([^"]+)"[^>]*>|\*\*([^*\n]+)\*\*|(https?:\/\/[^\s<>)\]]+)|\*([^*\s][^*\n]*)\*/g;
+
+function inline(parent, text, base) {
+  let last = 0;
+  for (const match of text.matchAll(INLINE)) {
+    if (match.index > last) parent.append(text.slice(last, match.index));
+    if (match[1]) parent.append(el('code', {text: match[1].slice(1, -1)}));
+    else if (match[4] !== undefined) parent.append(match[2] ? picture(match[4], match[3]) : anchor(match[3] || match[4], match[4], base));
+    else if (match[5]) parent.append(picture(match[5], ''));
+    else if (match[6]) parent.append(el('strong', {text: match[6]}));
+    else if (match[7]) parent.append(anchor(match[7], match[7], base));
+    else if (match[8]) parent.append(el('em', {text: match[8]}));
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) parent.append(text.slice(last));
+}
+
+function rich(text, base) {
+  const box = el('div', {class: 'body'});
+  String(text || '').replace(/\r/g, '').split('```').forEach((chunk, index) => {
+    if (index % 2) { box.append(el('pre', {text: chunk.replace(/^[\w-]*\n/, '')})); return; }
+    for (const paragraph of chunk.split(/\n{2,}/)) {
+      if (!paragraph.trim()) continue;
+      const node = el('p');
+      inline(node, paragraph.trim(), base);
+      box.append(node);
+    }
+  });
+  return box;
+}
+
+// ---- entry panel ----------------------------------------------------------
+
+async function openItem(id) {
+  S.sel = id;
+  writeHash(true);
+  await loadDetail();
+}
+
+function closeDetail() {
+  S.sel = null;
+  S.full = null;
+  writeHash(true);
+  renderDetail();
+}
+
+async function loadDetail() {
+  if (!S.sel) { S.full = null; return renderDetail(); }
+  if (!S.full || S.full.id !== S.sel) { S.full = null; renderDetail(); }
+  const id = S.sel;
+  const full = await attempt(() => api('GET', '/api/items/' + encodeURIComponent(id)));
+  if (S.sel !== id) return;
+  if (!full) { S.sel = null; writeHash(false); }
+  S.full = full;
+  renderDetail();
+}
+
+async function change(id, changes) {
+  const full = await attempt(() => api('PATCH', '/api/items/' + encodeURIComponent(id), changes));
+  if (full && S.sel === id) S.full = full;
+  await refresh();
+  renderDetail();
+  return full;
+}
+
+async function act(method, path, body) {
+  const full = await attempt(() => api(method, path, body));
+  if (full && full.id === S.sel) S.full = full;
+  await refresh();
+  renderDetail();
+}
+
+function picker(rows, value, onchange) {
+  return el('select', {onchange: (event) => onchange(event.target.value)},
+    rows.map(([key, text]) => el('option', {value: key, text, selected: key === value})));
+}
+
+function renderDetail() {
+  const pane = $('#detail');
+  pane.classList.toggle('open', !!S.sel);
+  if (!S.sel) return pane.replaceChildren();
+  const item = S.full;
+  const close = el('button', {class: 'quiet', text: '✕ Close', title: 'Esc', onclick: closeDetail});
+  if (!item) return pane.replaceChildren(el('div', {class: 'row'}, el('span', {class: 'grow'}), close),
+    el('p', {class: 'muted', text: 'Loading…'}));
+  const base = '/api/items/' + encodeURIComponent(item.id);
+  const own = item.source === 'manual';
+  const origin = item.url ? anchor('Open on GitHub ↗', item.url, '')
+    : item.path ? anchor('Open in the record ↗', `${item.path}#L${item.line}`, '') : null;
+
+  const fields = el('div', {class: 'fields'},
+    el('span', {text: 'Status'}),
+    el('div', {class: 'row'},
+      picker(STATUSES.map((status) => [status, LABEL[status]]), item.status, (status) => change(item.id, {status})),
+      item.overridden
+        ? el('button', {class: 'quiet', text: `follow source (${LABEL[item.source_status]})`,
+            title: 'Drop the status set here and follow the source again',
+            onclick: () => change(item.id, {status: 'auto'})})
+        : el('span', {class: 'muted', text: own ? '' : 'from its source'})),
+    el('span', {text: 'Priority'}),
+    picker([['0', 'None'], ['1', 'P1'], ['2', 'P2'], ['3', 'P3'], ['4', 'P4']], String(item.priority || 0),
+      (value) => change(item.id, {priority: Number(value)})),
+    el('span', {text: 'Bundle'}),
+    picker([['', 'Not in a bundle'], ...S.bundles.map((bundle) => [bundle.id, bundle.title]), ['+', '+ New bundle…']],
+      item.bundle || '', async (value) => {
+        if (value !== '+') return change(item.id, {bundle: value});
+        const bundle = await newBundle(item.title);
+        if (bundle) change(item.id, {bundle: bundle.id}); else renderDetail();
+      }),
+    el('span', {text: 'Tags'}),
+    el('input', {value: (item.tags || []).join(', '), placeholder: 'comma-separated',
+      onchange: (event) => change(item.id, {tags: event.target.value.split(',')})}),
+    item.area && [el('span', {text: 'Area'}), el('span', {text: item.area})],
+    el('span', {text: 'Type'}), el('span', {text: item.type}),
+    item.build && [el('span', {text: 'Reported in'}), el('span', {text: item.build})],
+    item.author && [el('span', {text: 'Reporter'}), el('span', {text: item.author})],
+    item.created && [el('span', {text: 'Dates'}), el('span', {text: 'created ' + day(item.created)
+      + (item.updated && item.updated !== item.created ? ', updated ' + day(item.updated) : '')
+      + (item.closed ? ', closed ' + day(item.closed) : '')})]);
+
+  const links = el('div', {},
+    item.auto_links.map((link) => el('div', {class: 'linkrow'}, anchor(link.title, link.url, ''))),
+    item.links.map((link, index) => el('div', {class: 'linkrow'}, anchor(link.title, link.url, ''),
+      el('button', {class: 'quiet', text: '✕', title: 'Remove link',
+        onclick: () => act('DELETE', `${base}/links/${index}`)}))));
+  const linkTitle = el('input', {placeholder: 'Label (optional)', style: 'max-width:170px'});
+  const linkUrl = el('input', {placeholder: 'https://… or a path in the repository'});
+  const addLink = el('form', {class: 'inline', onsubmit: (event) => {
+    event.preventDefault();
+    if (linkUrl.value.trim()) act('POST', base + '/links', {url: linkUrl.value, title: linkTitle.value});
+  }}, linkTitle, linkUrl, el('button', {text: 'Add link'}));
+
+  const noteText = el('textarea', {rows: 3, placeholder: 'What was found, decided or done'});
+  const noteBy = el('input', {placeholder: 'Your name', value: localStorage.getItem('board.name') || '', style: 'max-width:170px'});
+  const addNote = el('form', {onsubmit: (event) => {
+    event.preventDefault();
+    if (!noteText.value.trim()) return;
+    localStorage.setItem('board.name', noteBy.value.trim());
+    act('POST', base + '/notes', {text: noteText.value, by: noteBy.value});
+  }}, noteText, el('div', {class: 'inline'}, noteBy, el('span', {class: 'grow'}), el('button', {text: 'Add note'})));
+
+  // A server started before pictures existed sends no `images`; the panel must still open (2026-11-24).
+  const images = item.images || [];
+  const pictures = el('div', {},
+    shots(images.map((image) => image.file), (index) => act('DELETE', `${base}/images/${index}`)),
+    images.length ? null : el('p', {class: 'muted', text: 'No pictures. Keep the report’s screenshot here.'}));
+  const pictureAdd = attacher(pane, (files) => act('POST', base + '/images',
+    {files, by: localStorage.getItem('board.name') || 'owner'}));
+  const similar = (item.similar || []).map((row) => S.byId[row.id]).filter(Boolean);
+  fill(pane,
+    el('div', {class: 'row'}, idChip(item), el('span', {class: 'muted', text: sourceName(item)}), origin,
+      el('span', {class: 'grow'}), close),
+    el('h2', {text: item.title}),
+    item.source === 'gone' && el('p', {class: 'muted', text: 'The source entry was renamed or removed. Its board fields are kept here; move them to the new entry, then delete this one.'}),
+    fields,
+    el('h4', {text: 'Pictures'}), pictures, pictureAdd,
+    el('h4', {text: 'Links'}), links, addLink,
+    item.fix && [el('h4', {text: 'Fix — ' + item.fix.label}), rich(item.fix.body, item.fix.path)],
+    (item.body || own) && [el('h4', {text: 'Description'}), item.body ? rich(item.body, item.path || '')
+      : el('p', {class: 'muted', text: 'No description.'})],
+    own && el('div', {class: 'row'}, el('button', {text: 'Edit entry', onclick: () => editEntry(item)})),
+    (item.thread || []).length > 0 && [el('h4', {text: 'GitHub comments'}), item.thread.map((comment) => el('div', {class: 'note'},
+      el('div', {class: 'who', text: `${comment.author} · ${when(comment.at)}`}), rich(comment.body, '')))],
+    el('h4', {text: 'Notes'}),
+    item.notes.map((note) => el('div', {class: 'note'},
+      el('div', {class: 'who', text: `${note.by} · ${when(note.at)}`}),
+      el('p', {text: note.text}))),
+    addNote,
+    el('h4', {text: 'Similar entries'}),
+    similar.length ? similar.map((other) => el('div', {class: 'member', onclick: () => openItem(other.id)},
+      el('span', {class: 'dot ' + other.status, title: LABEL[other.status]}), idChip(other),
+      el('span', {class: 'grow', text: other.title}), bundleChip(other.bundle),
+      other.bundle && other.bundle === item.bundle ? el('span', {class: 'muted', text: 'same bundle'})
+        : el('button', {text: 'Bundle together', onclick: (event) => { event.stopPropagation(); together(item, other); }})))
+      : el('p', {class: 'muted', text: 'No entry with a similar title.'}),
+    (own || item.source === 'gone') && el('div', {class: 'row', style: 'margin-top:26px'},
+      el('button', {text: 'Delete entry', onclick: async () => {
+        const sure = await ask('Delete ' + item.id + '?', [], 'Delete');
+        if (!sure) return;
+        await attempt(() => api('DELETE', base));
+        closeDetail();
+        refresh();
+      }})));
+}
+
+// ---- dialogs and actions --------------------------------------------------
+
+function ask(title, fields, action) {
+  return new Promise((resolve) => {
+    const dialog = $('#dlg');
+    const done = (value) => { dialog.close(); resolve(value); };
+    const form = el('form', {onsubmit: (event) => {
+      event.preventDefault();
+      done(Object.fromEntries(fields.map((field) => [field.name, form.elements[field.name].value])));
+    }},
+    el('h3', {text: title}),
+    fields.map((field) => el('label', {}, field.label,
+      field.kind === 'text' ? el('textarea', {name: field.name, value: field.value || '', rows: 5})
+        : field.kind === 'choice' ? el('select', {name: field.name},
+          field.options.map(([key, text]) => el('option', {value: key, text, selected: key === (field.value || '')})))
+          : el('input', {name: field.name, value: field.value || '', required: !!field.required}))),
+    el('div', {class: 'row end'},
+      el('button', {type: 'button', text: 'Cancel', onclick: () => done(null)}),
+      el('button', {class: 'primary', text: action || 'Save'})));
+    dialog.oncancel = () => resolve(null);
+    dialog.replaceChildren(form);
+    dialog.showModal();
+  });
+}
+
+async function newBundle(suggested) {
+  const values = await ask('New bundle', [
+    {name: 'title', label: 'Title', value: typeof suggested === 'string' ? suggested : '', required: true},
+    {name: 'description', label: 'What the entries have in common', kind: 'text'},
+  ], 'Create');
+  if (!values) return null;
+  const bundle = await attempt(() => api('POST', '/api/bundles', values));
+  await refresh();
+  return bundle;
+}
+
+async function editBundle(bundle) {
+  const values = await ask('Edit bundle', [
+    {name: 'title', label: 'Title', value: bundle.title, required: true},
+    {name: 'description', label: 'What the entries have in common', kind: 'text', value: bundle.description},
+  ]);
+  if (!values) return;
+  await attempt(() => api('PATCH', '/api/bundles/' + encodeURIComponent(bundle.id), values));
+  refresh();
+}
+
+async function linkBundle(bundle) {
+  const values = await ask('Add a link to “' + bundle.title + '”', [
+    {name: 'url', label: 'URL or path in the repository', required: true},
+    {name: 'title', label: 'Label (optional)'},
+  ], 'Add');
+  if (!values) return;
+  await attempt(() => api('PATCH', '/api/bundles/' + encodeURIComponent(bundle.id), {add_link: values}));
+  refresh();
+}
+
+async function dropBundle(bundle, size) {
+  const sure = await ask(`Delete “${bundle.title}”?` + (size ? ` Its ${size} entries stay on the board, unbundled.` : ''), [], 'Delete');
+  if (!sure) return;
+  await attempt(() => api('DELETE', '/api/bundles/' + encodeURIComponent(bundle.id)));
+  await refresh();
+  renderDetail();
+}
+
+async function together(item, other) {
+  if (item.bundle) return change(other.id, {bundle: item.bundle}).then(loadDetail);
+  if (other.bundle) return change(item.id, {bundle: other.bundle});
+  const bundle = await newBundle(item.title);
+  if (!bundle) return;
+  await attempt(() => api('PATCH', '/api/items/' + encodeURIComponent(other.id), {bundle: bundle.id}));
+  change(item.id, {bundle: bundle.id});
+}
+
+const ENTRY_FIELDS = (item) => [
+  {name: 'title', label: 'Title', value: item.title, required: true},
+  {name: 'body', label: 'Description', kind: 'text', value: item.body},
+  {name: 'type', label: 'Type', kind: 'choice', value: item.type || 'bug',
+    options: (S.meta.types || []).map((type) => [type, type])},
+  {name: 'area', label: 'Area', value: item.area},
+];
+
+async function newEntry() {
+  const values = await ask('New entry', [...ENTRY_FIELDS({}),
+    {name: 'priority', label: 'Priority', kind: 'choice',
+      options: [['', 'None'], ['1', 'P1'], ['2', 'P2'], ['3', 'P3'], ['4', 'P4']]},
+    {name: 'bundle', label: 'Bundle', kind: 'choice',
+      options: [['', 'Not in a bundle'], ...S.bundles.map((bundle) => [bundle.id, bundle.title])]},
+  ], 'Create');
+  if (!values) return;
+  const made = await attempt(() => api('POST', '/api/items', {...values, priority: Number(values.priority) || null}));
+  await refresh();
+  if (made) openItem(made.id);
+}
+
+async function editEntry(item) {
+  const values = await ask('Edit ' + item.id, ENTRY_FIELDS(item));
+  if (values) change(item.id, values);
+}
+
+// ---- start ----------------------------------------------------------------
+
+window.addEventListener('hashchange', () => { readHash(); fillFilters(); render(); loadDetail(); });
+readHash();
+bindFilters();
+refresh().then(loadDetail).catch((error) => toast(error.message));
+setInterval(async () => {
+  const now = await api('GET', '/api/rev').catch(() => null);
+  if (!now || now.rev === S.rev) return renderSync();
+  // Do not redraw under a reply being written; drafts survive a redraw, the cursor would not.
+  if ($('#main').contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return;
+  await refresh();
+  const typing = $('#detail').contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
+  if (S.sel && !typing && !$('#dlg').open) loadDetail();
+}, 15000);
+</script>
+</body>
+</html>

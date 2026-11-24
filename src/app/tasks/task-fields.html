@@ -1,0 +1,82 @@
+<details>
+  <summary>Edit issue fields</summary>
+  <div class="stack">
+    @if (task().source === 'manual') {
+      <label class="field"
+        >Issue title<input #title [value]="task().title" (change)="update({ title: title.value })"
+      /></label>
+      <label class="field"
+        >Description<textarea
+          #body
+          [value]="task().body"
+          (change)="update({ body: body.value })"
+        ></textarea>
+      </label>
+      <label class="field"
+        >Area<input #area [value]="task().area" (change)="update({ area: area.value })"
+      /></label>
+      <label class="field"
+        >Type<select #type [value]="task().type" (change)="update({ type: type.value })">
+          @for (k of store.board()?.meta?.types; track k) {
+            <option>{{ k }}</option>
+          }
+        </select></label
+      >
+    }
+    <label class="field"
+      >Priority<select
+        #prio
+        [value]="task().priority || 0"
+        (change)="update({ priority: +prio.value })"
+      >
+        <option value="0">Unspecified</option>
+        @for (n of [1, 2, 3, 4]; track n) {
+          <option [value]="n">P{{ n }}</option>
+        }
+      </select></label
+    >
+    <label class="field"
+      >Bundle<select
+        #bundle
+        [value]="task().bundle || ''"
+        (change)="update({ bundle: bundle.value })"
+      >
+        <option value="">No bundle</option>
+        @for (b of store.board()?.bundles; track b.id) {
+          <option [value]="b.id">{{ b.title }}</option>
+        }
+      </select></label
+    >
+    <label class="field"
+      >Tags (comma-separated)<input
+        #tags
+        [value]="task().tags.join(', ')"
+        (change)="update({ tags: tags.value.split(',') })"
+    /></label>
+  </div>
+</details>
+<details>
+  <summary>Evidence and similar issues</summary>
+  <div class="links">
+    @for (l of task().auto_links; track $index) {
+      <a [href]="href(l)" target="_blank" rel="noopener">{{ l.title }}</a>
+    }
+    @for (l of task().links; track $index) {
+      <div class="line">
+        <a [href]="href(l)" target="_blank" rel="noopener">{{ l.title }}</a
+        ><button (click)="store.change('DELETE', path() + '/links/' + $index, {})">
+          Remove link
+        </button>
+      </div>
+    }
+    <form class="stack" (ngSubmit)="link()">
+      <label class="field">URL or project path<input name="url" [(ngModel)]="url" /></label
+      ><label class="field">Link label<input name="caption" [(ngModel)]="caption" /></label
+      ><button [disabled]="!url.trim()">Attach link</button>
+    </form>
+    <lab-attachments class="files" (uploaded)="upload($event)" />
+    @for (s of task().similar; track s.id) {
+      <button class="link-button" (click)="store.open(s.id)">Similar issue · {{ s.id }}</button>
+    }
+  </div>
+</details>

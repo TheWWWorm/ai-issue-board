@@ -1,0 +1,138 @@
+<dialog #panel aria-labelledby="dialog-title" (cancel)="store.close()">
+  <div class="line">
+    <span class="eyebrow">{{
+      store.dialog() === 'detail' ? store.selected()?.id : 'Workspace'
+    }}</span
+    ><button class="quiet" aria-label="Close dialog" (click)="store.close()">
+      <lab-icon name="x" />
+    </button>
+  </div>
+  @if (store.error()) {
+    <p class="error" role="alert">{{ store.error() }}</p>
+  }
+  @switch (store.dialog()) {
+    @case ('new') {
+      <h2 id="dialog-title">New issue</h2>
+      <form class="stack" (ngSubmit)="submit(create)">
+        <label class="field"
+          >Title<input
+            name="title"
+            [(ngModel)]="title"
+            required
+            autofocus
+            placeholder="What needs to change?"
+        /></label>
+        <label class="field"
+          >Description<textarea rows="4" name="body" [(ngModel)]="body"></textarea>
+        </label>
+        <div class="pair">
+          <label class="field"
+            >Type<select name="type" [(ngModel)]="type">
+              @for (k of store.board()?.meta?.types; track k) {
+                <option>{{ k }}</option>
+              }
+            </select></label
+          >
+          <label class="field"
+            >Priority<select name="priority" [(ngModel)]="priority">
+              <option value="">Unspecified</option>
+              @for (p of [1, 2, 3, 4]; track p) {
+                <option [value]="p">P{{ p }}</option>
+              }
+            </select></label
+          >
+        </div>
+        <label class="field"
+          >Area<input name="area" [(ngModel)]="area" placeholder="e.g. Documentation"
+        /></label>
+        <button class="primary" [disabled]="busy || !title.trim()">Create issue</button>
+      </form>
+    }
+    @case ('join') {
+      <h2 id="dialog-title">Join workspace</h2>
+      <form class="stack" (ngSubmit)="submit(join)">
+        <label class="field"
+          >Worker handle<input
+            name="worker"
+            [(ngModel)]="name"
+            required
+            autofocus
+            maxlength="40"
+            placeholder="e.g. sam-laptop"
+        /></label>
+        <label class="field"
+          >Worker type<select name="kind" [(ngModel)]="kind">
+            <option value="human">Human</option>
+            <option value="agent">Agent</option>
+          </select></label
+        >
+        <button class="primary" [disabled]="busy || !name.trim()">Join workspace</button>
+      </form>
+    }
+    @case ('detail') {
+      @if (store.selected(); as t) {
+        <h2 id="dialog-title">{{ t.title }}</h2>
+        <div class="row">
+          <span class="pill">{{ t.type }}</span>
+          @if (t.area) {
+            <span class="pill">{{ t.area }}</span>
+          }
+          @if (t.priority) {
+            <span class="pill">P{{ t.priority }}</span>
+          }
+        </div>
+        <p class="preserve body">{{ t.body || 'No description yet.' }}</p>
+        <div class="line">
+          <label
+            >Stage
+            <select [value]="t.status" (change)="changeStatus($event)" [disabled]="busy">
+              @for (s of store.board()?.meta?.statuses; track s) {
+                <option [value]="s">{{ labels[s] }}</option>
+              }
+            </select></label
+          >
+          <button (click)="claim()" [disabled]="busy || (!!t.worker && t.worker !== store.actor())">
+            {{
+              t.worker
+                ? t.worker === store.actor()
+                  ? 'Release claim'
+                  : 'Claimed by ' + t.worker
+                : 'Claim issue'
+            }}
+          </button>
+        </div>
+        @if (t.fix) {
+          <h3>{{ t.fix.label }}</h3>
+          <p class="preserve">{{ t.fix.body }}</p>
+        }
+        @if (t.images?.length) {
+          <div class="shots">
+            @for (i of t.images; track i.file) {
+              <a [href]="'/images/' + i.file" target="_blank" rel="noopener"
+                ><img [src]="'/images/' + i.file" alt="Issue attachment"
+              /></a>
+            }
+          </div>
+        }
+        <lab-task-fields [task]="t" />
+        <h3>Notes</h3>
+        @for (n of t.notes; track $index) {
+          <div class="note">
+            <strong>{{ n.by }}</strong> <time>{{ n.at | date: 'medium' }}</time>
+            <p class="preserve">{{ n.text }}</p>
+          </div>
+        } @empty {
+          <p class="muted">No notes yet.</p>
+        }
+        <form class="stack" (ngSubmit)="submit(saveNote)">
+          <label class="field"
+            >Add a note<textarea name="note" [(ngModel)]="note" rows="2"></textarea></label
+          ><button [disabled]="busy || !note.trim()">Save note</button>
+        </form>
+        <a class="classic" [href]="classicItem(t.id)"
+          >Open in classic board <lab-icon name="arrow-up-right"
+        /></a>
+      }
+    }
+  }
+</dialog>

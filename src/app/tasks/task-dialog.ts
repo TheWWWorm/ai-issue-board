@@ -1,0 +1,88 @@
+import { AfterViewInit, Component, ElementRef, inject, viewChild } from '@angular/core';
+import { DatePipe } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { TaskFields } from './task-fields';
+import { Store } from '../store';
+import { Icon } from '../icon';
+import { classicItem, labels } from '../models';
+
+@Component({
+  selector: 'lab-task-dialog',
+  imports: [FormsModule, Icon, DatePipe, TaskFields],
+  templateUrl: './task-dialog.html',
+  styleUrl: './task-dialog.css',
+})
+export class TaskDialog implements AfterViewInit {
+  readonly store = inject(Store);
+  readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
+  readonly classicItem = classicItem;
+  readonly labels = labels;
+  title = '';
+  body = '';
+  area = '';
+  type = 'task';
+  priority = '';
+  note = '';
+  name = this.store.actor();
+  kind = 'human';
+  busy = false;
+  ngAfterViewInit() {
+    this.dialog().nativeElement.showModal();
+  }
+  async submit(action: () => Promise<unknown>) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await action();
+    } finally {
+      this.busy = false;
+    }
+  }
+  create = async () => {
+    if (
+      await this.store.change('POST', 'items', {
+        title: this.title,
+        body: this.body,
+        area: this.area,
+        type: this.type,
+        priority: this.priority ? Number(this.priority) : null,
+      })
+    )
+      this.store.close();
+  };
+  join = () => this.store.join(this.name.trim(), this.kind);
+  saveNote = async () => {
+    const t = this.store.selected();
+    if (
+      t &&
+      (await this.store.change('POST', 'items/' + t.id + '/notes', {
+        text: this.note,
+        by: this.store.actor() || 'human',
+      }))
+    )
+      this.note = '';
+  };
+  async claim() {
+    const t = this.store.selected();
+    if (!t) return;
+    if (!this.store.joined()) {
+      this.store.dialog.set('join');
+      return;
+    }
+    await this.submit(() =>
+      this.store.change('POST', 'team/' + (t.worker ? 'release' : 'claim'), {
+        item: t.id,
+        worker: this.store.actor(),
+      }),
+    );
+  }
+  changeStatus(event: Event) {
+    const input = event.target as HTMLSelectElement,
+      task = this.store.selected();
+    if (task)
+      void this.submit(async () => {
+        if (!(await this.store.change('PATCH', 'items/' + task.id, { status: input.value })))
+          input.value = task.status;
+      });
+  }
+}

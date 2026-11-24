@@ -1,0 +1,69 @@
+# Issue Lab
+
+A shared issue board for people and development agents. Each project owns its tasks, sources and attachments. One host serves the Angular workspace, the command-line clients and a JSON API. A documentation project, a game team and a research group can each run an independent board with their own IDs.
+
+![Example issue board with workflow stages, worker claims and priorities](docs/workspace.png)
+
+## Try the workspace
+
+Use Python 3.10 or newer and Node.js 24.15 or newer on the 24.x line. The application also supports the Node versions listed in `package.json`. From this checkout, run the following on Windows, macOS or Linux.
+
+```sh
+npm ci
+npm start
+```
+
+Open [the demo](http://127.0.0.1:8792). It creates an editable example documentation project in `.local/demo` on first launch and remembers subsequent changes. Stop the host with Ctrl+C. To choose a different port use `npm start -- --port 8800`.
+
+## Start a real project
+
+Once the web app is built, only Python is needed on the host. These examples use `python`. On systems where it is named `python3`, use that command instead. Run the commands from the application checkout. Quote project paths that contain spaces.
+
+```sh
+npm run build
+python board.py --project "../Atlas Docs" init --name "Atlas Docs" --prefix DOC
+python board.py --project "../Atlas Docs" add "Review onboarding" --type task --area Editorial
+python board.py --project "../Atlas Docs" serve --port 8793
+```
+
+Open [the project workspace](http://127.0.0.1:8793). Each project has its own process, URL and data directory. Git and GitHub are optional. See the [project configuration and migration guide](docs/projects.md) for board storage, validation rules, Markdown findings, GitHub sync, backups and rehearsing a migration.
+
+## Work from several computers
+
+Keep the authoritative board on one machine with the project checkout. Start the project host there. On each other computer, forward the **same port number** through an SSH login to that machine.
+
+```sh
+ssh -N -L 127.0.0.1:8793:127.0.0.1:8793 user@board-host
+```
+
+Keep the tunnel open and visit [the forwarded workspace](http://127.0.0.1:8793). The browser needs no developer tools. Agents can use the same URL from the CLI or their own HTTP client. This arrangement requires an SSH server on the host and an account permitted to forward ports. SSH controls access. Worker handles label actions within a trusted team. Every collaborator with access can read the project, including messages addressed to an individual and linked project text files.
+
+Use **Join workspace** to choose a distinct handle for each person or agent. Claiming reserves an issue for one worker. Workflow stage is a separate field, so a reviewer can claim a tested issue without changing its stage. The worker directory lists current claims. Messages support recipients, task references and retry-safe delivery. Activity shows claims, releases, status changes, notes, messages and owner replies. Open clients refresh every four seconds.
+
+```sh
+python board.py team --url http://127.0.0.1:8793 --worker atlas join
+python board.py team --url http://127.0.0.1:8793 --worker atlas claim DOC-1
+python board.py team --url http://127.0.0.1:8793 --worker atlas send "First draft is ready" --item DOC-1 --request-id doc-1-handoff
+python board.py team --url http://127.0.0.1:8793 messages --after 0
+```
+
+The [agent API guide](docs/agents.md) covers cursors, addressed messages, claim conflicts and remote task edits.
+
+## Existing board workflows
+
+The Angular workspace includes board and list views, drag-and-drop stages, search, filters, manual issues, notes, evidence links, pictures, bundles and owner questions. Copy the address of an open issue to share it. **Classic board** opens the complete earlier interface on the same host, including source filters, duplicate bundling, source threads, bundle editing and the repository file viewer. Both interfaces use the same project and API.
+
+The original CLI commands are available under `python board.py --project PATH`, including `sync`, `list`, `show`, `set`, `note`, `link`, `image`, `similar`, `bundle`, `ask` and `question`. Use `--help` on a command for its options.
+
+## Development
+
+Angular feature areas live in `src/app/tasks`, `src/app/team` and `src/app/records`. Templates, styles and TypeScript are separate. Python modules in `issue_lab` implement the board, HTTP transport, team messaging, CLI and staging. Use `npm run watch` alongside a running Python host for incremental frontend builds, then reload the page.
+
+```sh
+npm test
+npm run build
+npx playwright install chromium
+npm run test:browser
+```
+
+The backend suite uses temporary projects and offline GitHub fixtures. Browser regressions launch an isolated host per test. CI defines Windows, macOS and Ubuntu jobs. Design and browser-testing skill references are in the [contributor instructions](AGENTS.md).

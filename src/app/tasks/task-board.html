@@ -1,0 +1,178 @@
+<div class="page-title">
+  <div>
+    <h1>Issue board</h1>
+    <p>
+      {{ store.board()?.meta?.project || 'Workspace' }} · {{ store.items().length }} tracked issues
+    </p>
+  </div>
+  <button class="primary" (click)="store.dialog.set('new')">
+    <lab-icon name="plus" />New issue
+  </button>
+</div>
+<div class="metrics">
+  @for (m of metrics(); track m.title) {
+    <div class="metric">
+      <div class="metric-top">
+        <span>{{ m.title }}</span
+        ><span [class]="'tile ' + m.tone"><lab-icon [name]="m.icon" /></span>
+      </div>
+      <strong>{{ m.value }}</strong>
+    </div>
+  }
+</div>
+<section class="workspace">
+  <div class="controls">
+    <div class="seg" aria-label="View layout">
+      <button [attr.aria-pressed]="layout() === 'board'" (click)="layout.set('board')">
+        <lab-icon name="columns-3" />Board</button
+      ><button [attr.aria-pressed]="layout() === 'list'" (click)="layout.set('list')">
+        <lab-icon name="list" />List
+      </button>
+    </div>
+    <div class="right">
+      <label class="search"
+        ><lab-icon name="search" /><input
+          aria-label="Search issues"
+          placeholder="Search issues…"
+          [ngModel]="query()"
+          (ngModelChange)="query.set($event)"
+      /></label>
+      <button [attr.aria-expanded]="filters()" (click)="filters.set(!filters())">
+        <lab-icon name="sliders-horizontal" />Filters
+        @if (owner() || area() || priority()) {
+          •
+        }
+      </button>
+    </div>
+  </div>
+  @if (filters()) {
+    <div class="filterbar">
+      <label
+        >Worker
+        <select [ngModel]="owner()" (ngModelChange)="owner.set($event)">
+          <option value="">All workers</option>
+          <option value="-">Unclaimed</option>
+          @for (w of store.team().workers; track w.name) {
+            <option [value]="w.name">{{ w.name }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Area
+        <select [ngModel]="area()" (ngModelChange)="area.set($event)">
+          <option value="">All areas</option>
+          @for (a of areas(); track a) {
+            <option>{{ a }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Priority
+        <select [ngModel]="priority()" (ngModelChange)="priority.set($event)">
+          <option value="">All priorities</option>
+          @for (p of [1, 2, 3, 4]; track p) {
+            <option [value]="p">P{{ p }}</option>
+          }
+        </select></label
+      >
+      <button class="quiet" (click)="owner.set(''); area.set(''); priority.set(''); query.set('')">
+        Clear filters
+      </button>
+    </div>
+  }
+  @if (layout() === 'board') {
+    <div class="lanes">
+      @for (c of columns(); track c.name) {
+        <section
+          class="lane"
+          (dragover)="$event.preventDefault()"
+          (drop)="drop($event, c.states[0])"
+        >
+          <header>
+            <span [class]="'dot ' + c.color"></span>
+            <h2>{{ c.name }}</h2>
+            <span class="badge">{{ c.tasks.length }}</span>
+          </header>
+          @for (t of c.tasks.slice(0, limit()); track t.id) {
+            <button
+              class="card"
+              draggable="true"
+              (dragstart)="$event.dataTransfer?.setData('text/plain', t.id)"
+              (click)="pick(t)"
+            >
+              <span class="card-meta"
+                ><span class="code">{{ t.id }}</span>
+                @if (t.priority) {
+                  <span [class]="'prio p' + t.priority">P{{ t.priority }}</span>
+                }
+              </span>
+              <strong>{{ t.title }}</strong><span class="chips"
+                ><span class="type" [attr.data-kind]="t.type">{{ t.type }}</span>
+                @if (t.area) {
+                  <span class="area">{{ t.area }}</span>
+                }
+              </span>
+              <span class="card-foot"
+                ><span class="person">
+                  @if (t.worker) {
+                    <span class="avatar mini">{{ t.worker.slice(0, 2).toUpperCase() }}</span>{{
+                      t.worker
+                    }}
+                  } @else {
+                    <lab-icon name="circle-user-round" />Unclaimed
+                  }
+                </span>
+                @if (t.notes_count) {
+                  <span class="note-count"
+                    ><lab-icon name="message-square" />{{ t.notes_count }}</span
+                  >
+                } @else if (c.color === 'amber') {
+                  <span>{{ labels[t.status] }}</span>
+                }
+              </span>
+            </button>
+          } @empty {
+            <div class="lane-empty">No matching issues</div>
+          }
+          @if (c.tasks.length > limit()) {
+            <button class="more" (click)="limit.set(limit() + 36)">Show more</button>
+          }
+        </section>
+      }
+    </div>
+  } @else {
+    <div class="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>Issue</th>
+            <th>Stage</th>
+            <th>Worker</th>
+            <th>Priority</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (t of filtered().slice(0, limit() * 4); track t.id) {
+            <tr>
+              <td>
+                <button class="link-button" (click)="pick(t)">
+                  <small class="code">{{ t.id }}</small
+                  >{{ t.title }}
+                </button>
+              </td>
+              <td>{{ labels[t.status] }}</td>
+              <td>{{ t.worker || 'Unclaimed' }}</td>
+              <td>{{ t.priority ? 'P' + t.priority : '—' }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (!filtered().length) {
+      <p class="empty">No matching issues.</p>
+    }
+    @if (filtered().length > limit() * 4) {
+      <button (click)="limit.set(limit() + 36)">Show more</button>
+    }
+  }
+</section>

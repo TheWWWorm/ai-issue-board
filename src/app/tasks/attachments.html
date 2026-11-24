@@ -1,0 +1,29 @@
+<div
+  class="drop"
+  tabindex="0"
+  (dragover)="$event.preventDefault()"
+  (drop)="drop($event)"
+  (paste)="paste($event)"
+>
+  <label
+    >Attach pictures · choose, paste or drop<input
+      type="file"
+      multiple
+      accept="image/png,image/jpeg,image/webp,image/gif"
+      #picker
+      (change)="pick(picker)"
+      [disabled]="uploading()"
+  /></label>
+  @if (uploading()) {
+    <span role="status">Uploading…</span>
+  }
+  @if (files().length) {
+    <div class="thumbs">
+      @for (f of files(); track f) {
+        <a [href]="'/images/' + f" target="_blank" rel="noopener"
+          ><img [src]="'/images/' + f" alt="Attached picture"
+        /></a>
+      }
+    </div>
+  }
+</div>

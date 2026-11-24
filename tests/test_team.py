@@ -1,0 +1,116 @@
+import contextlib
+import io
+import json
+import tempfile
+import threading
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from issue_lab.boardlib import Board, BoardError, dump_overlay
+from issue_lab.cli import main
+from issue_lab.server import make_server
+from issue_lab.team import Team
+
+
+class SharedHost(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="Issue Lab ")
+        self.addCleanup(temp.cleanup)
+        self.board = Board(Path(temp.name))
+        self.item = self.board.add_manual("Review an article")["id"]
+        server = make_server(self.board, 0)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+        threading.Thread(target=server.serve_forever,daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        for name in ("editor", "agent"):
+            self.call("team/join", {"worker":name})
+
+    def call(self, path, body=None, method=None):
+        req = Request(self.url + "/api/" + path, method=method,
+                      data=json.dumps(body).encode() if body is not None else None,
+                      headers={"Content-Type":"application/json","X-Board-Worker":"editor"})
+        try:
+            with urlopen(req,timeout=15) as res:
+                return res.status, json.load(res)
+        except HTTPError as err:
+            with err:
+                return err.code, json.load(err)
+
+    def test_two_workers_cannot_claim_the_same_issue(self):
+        def claim(name):
+            return self.call("team/claim", {"worker":name,"item":self.item})
+        with ThreadPoolExecutor(2) as pool:
+            answers = list(pool.map(claim, ["editor","agent"]))
+        self.assertEqual(sorted(code for code, _ in answers), [200,409])
+        owner = self.board.item(self.item)["worker"]
+        other = "editor" if owner == "agent" else "agent"
+        self.assertEqual(self.call("team/release", {"worker":other,"item":self.item})[0],409)
+        self.assertEqual(claim(owner)[0],200)
+        self.assertEqual(len(self.board.item(self.item)["notes"]),1)
+        self.assertEqual(self.call("team/release", {"worker":owner,"item":self.item})[0],200)
+        self.assertEqual(claim(other)[0],200)
+
+    def test_message_retry_cursor_recipient_and_restart(self):
+        body = {"worker":"editor","recipient":"agent","item":self.item,"text":"Check the latest draft","request_id":"retry-key"}
+        first = self.call("team/messages", body)
+        self.assertEqual(first, self.call("team/messages",body))
+        self.assertEqual(self.call("team/messages",{**body,"text":"Different"})[0],409)
+        self.assertEqual(self.call("team/messages?recipient=agent")[1],[first[1]])
+        self.assertEqual(self.call("team/messages?after=" + str(first[1]["id"]))[1],[])
+        self.assertEqual(Team(Board(self.board.root)).snapshot()["messages"],[first[1]])
+        self.assertEqual(self.call("team/messages",{**body,"worker":"unknown"})[0],400)
+        self.assertEqual(self.call("team/messages",{**body,"item":"UNKNOWN"})[0],400)
+
+    def test_status_history_and_unmodified_generic_titles(self):
+        self.assertTrue(self.item.startswith("TASK-"))
+        self.assertEqual(self.call("items/"+self.item,{"status":"verified"},"PATCH")[0],200)
+        self.assertTrue(any(e["actor"]=="editor" and e["text"]=="new → verified" for e in self.call("activity")[1]))
+        self.board.set_item(self.item,status="auto")
+        self.assertEqual(Board(self.board.root).item(self.item)["status"],"new")
+        self.assertEqual(self.board.overlay()["activity"][0]["item"],self.item)
+
+    def test_project_isolation_and_legacy_roundtrip(self):
+        root = self.board.root / "Separate engine"
+        folder = root / "tools/issue_board"
+        folder.mkdir(parents=True)
+        (folder/"sources.json").write_text("{}",encoding="utf-8")
+        other = Board(root)
+        entry = other.add_manual("Legacy task")
+        self.assertEqual(entry["id"],"CL-1")
+        with self.assertRaisesRegex(BoardError,"SHA-256"):
+            other.set_item(entry["id"],status="verified")
+        self.assertEqual(other.data.read_text(encoding="utf-8"), dump_overlay(other.overlay()))
+        self.assertEqual(Team(other).snapshot(), {"workers":[],"messages":[]})
+        self.assertNotIn(entry["id"],self.board.items())
+
+    def test_staging_keeps_the_original_independent(self):
+        from issue_lab.staging import stage
+        self.call("team/messages", {"worker":"editor","text":"Ready to review"})
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "trial"
+            stage(self.board, target)
+            other = Board(target)
+            self.assertEqual(Team(other).snapshot()["messages"][0]["text"], "Ready to review")
+            other.set_item(self.item, area="Trial only")
+            self.assertEqual(self.board.item(self.item)["area"], "")
+            with self.assertRaises(BoardError):
+                stage(self.board, target)
+
+    def test_deletion_does_not_recycle_a_discussed_issue_id(self):
+        self.board.delete_item(self.item)
+        self.assertNotEqual(self.board.add_manual("A different case")["id"],self.item)
+
+    def test_agent_cli_uses_host(self):
+        stream = io.StringIO()
+        with contextlib.redirect_stdout(stream):
+            code = main(["team","--url",self.url,"--worker","agent","send","Finished editing","--to","editor"])
+        self.assertEqual(code,0)
+        self.assertEqual(json.loads(stream.getvalue())["recipient"],"editor")
+
+    def test_invalid_create_never_leaves_a_partial_issue(self):
+        self.assertEqual(self.call("items",{"title":"Invalid","bundle":"missing"})[0],400)
+        self.assertEqual(list(self.board.items()),[self.item])

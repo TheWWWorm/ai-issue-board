@@ -1,0 +1,91 @@
+<a class="skip" href="#main-content" (click)="$event.preventDefault(); main.focus()"
+  >Skip to workspace</a
+>
+<div class="shell">
+  <aside [class.mobile-open]="mobileNav()">
+    <div class="brand">
+      <span class="logomark"><lab-icon name="flask-conical" /></span>Issue Lab
+    </div>
+    <div class="nav-block">
+      <h2>Workspace</h2>
+      @for (n of workspace; track n.key) {
+        <a
+          [href]="'#' + n.key"
+          [class.current]="tab() === n.key"
+          [attr.aria-current]="tab() === n.key ? 'page' : null"
+          ><lab-icon [name]="n.icon" />{{ n.name }}</a
+        >
+      }
+    </div>
+    <div class="nav-block">
+      <h2>Tracking</h2>
+      @for (n of tracking; track n.key) {
+        <a
+          [href]="'#' + n.key"
+          [class.current]="tab() === n.key"
+          [attr.aria-current]="tab() === n.key ? 'page' : null"
+          ><lab-icon [name]="n.icon" />{{ n.name }}</a
+        >
+      }
+    </div>
+    <div class="nav-foot">
+      <a href="/classic"
+        ><lab-icon name="panels-top-left" />Classic board<lab-icon
+          class="trail"
+          name="arrow-up-right"
+      /></a>
+      <button (click)="store.dialog.set('join')">
+        <span class="avatar">{{ store.actor().slice(0, 2).toUpperCase() || '·' }}</span
+        ><span
+          >{{ store.joined() ? store.actor() : 'Join workspace'
+          }}<small>{{ store.joined() ? 'Switch worker' : 'Choose a worker name' }}</small></span
+        ><lab-icon class="trail" name="chevrons-up-down" />
+      </button>
+    </div>
+  </aside>
+  <div class="page">
+    <header class="topbar">
+      <button
+        class="mobile-toggle"
+        aria-label="Toggle navigation"
+        (click)="mobileNav.set(!mobileNav())"
+      >
+        <lab-icon name="menu" />
+      </button>
+      <lab-icon name="folder-open" /><span>Projects</span><span class="sep">/</span
+      ><strong>{{ store.board()?.meta?.project || 'Workspace' }}</strong>
+      <span class="spacer"></span><span class="date">{{ today }}</span
+      ><span class="live" [class.off]="!store.online()"
+        ><i></i>{{ store.online() ? 'Connected' : 'Connecting' }}</span
+      >
+    </header>
+    <main id="main-content" tabindex="-1" #main>
+      @if (store.error()) {
+        <div role="alert" class="alert">
+          {{ store.error()
+          }}<button (click)="store.error.set('')" aria-label="Dismiss error">×</button>
+        </div>
+      }
+      @if (store.board()?.meta?.stale_server) {
+        <p class="alert">Restart the board server to load the updated application.</p>
+      }
+      @switch (tab()) {
+        @case ('board') {
+          <lab-task-board />
+        }
+        @case ('workers') {
+          <lab-collaboration view="workers" />
+        }
+        @case ('messages') {
+          <lab-collaboration view="messages" />
+        }
+        @default {
+          <lab-records [view]="tab()" />
+        }
+      }
+    </main>
+  </div>
+</div>
+@if (store.dialog()) {
+  <lab-task-dialog />
+}

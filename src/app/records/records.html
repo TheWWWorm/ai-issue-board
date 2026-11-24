@@ -1,0 +1,151 @@
+<div class="page-title">
+  <div>
+    <h1>
+      {{ view() === 'activity' ? 'Activity' : view() === 'questions' ? 'Questions' : 'Bundles' }}
+    </h1>
+    <p>
+      {{
+        view() === 'activity'
+          ? 'Recent decisions, status changes and worker handoffs.'
+          : view() === 'questions'
+            ? 'Decisions waiting for a response.'
+            : 'Related issues tracked together.'
+      }}
+    </p>
+  </div>
+  @if (view() !== 'activity') {
+    <button class="primary" (click)="creation = !creation">
+      <lab-icon name="plus" />{{ view() === 'questions' ? 'Ask a question' : 'New bundle' }}
+    </button>
+  }
+</div>
+@if (creation) {
+  <form class="panel stack" (ngSubmit)="create()">
+    <label class="field">Title<input name="title" [(ngModel)]="title" required /></label
+    ><label class="field">Context<textarea name="context" [(ngModel)]="context"></textarea></label>
+    @if (view() === 'questions') {
+      <label class="field"
+        >Related issue IDs<input
+          name="related"
+          [(ngModel)]="related"
+          placeholder="Optional, comma-separated" /></label
+      ><lab-attachments [files]="pictures" (uploaded)="pictures = pictures.concat($event)" />
+    }
+    <div class="row">
+      <button class="primary" [disabled]="busy || !title.trim()">Save</button
+      ><button type="button" (click)="creation = false">Cancel</button>
+    </div>
+  </form>
+}
+@switch (view()) {
+  @case ('questions') {
+    <label
+      >Show
+      <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+        <option value="open">Waiting for answer</option>
+        <option value="answered">Answered</option>
+        <option value="closed">Closed</option>
+        <option value="">All questions</option>
+      </select></label
+    >
+    <div class="stack entries">
+      @for (q of questions(); track q.id) {
+        <article class="panel stack">
+          <div class="line">
+            <span class="code">{{ q.id }}</span
+            ><span class="pill">{{ q.state }}</span>
+          </div>
+          <h2>{{ q.title }}</h2>
+          <p class="preserve">{{ q.context }}</p>
+          <div class="row">
+            @for (img of q.images; track img) {
+              <a [href]="'/images/' + img" target="_blank" rel="noopener"
+                ><img width="90" [src]="'/images/' + img" alt="Question attachment"
+              /></a>
+            }
+            @for (id of q.items; track id) {
+              <button class="link-button code" (click)="store.open(id)">{{ id }}</button>
+            }
+          </div>
+          @for (r of q.replies; track $index) {
+            <div>
+              <strong>{{ r.by }}</strong> <time>{{ r.at | date: 'medium' }}</time>
+              <p class="preserve">{{ r.text }}</p>
+              @for (img of r.images; track img) {
+                <a [href]="'/images/' + img" target="_blank" rel="noopener"
+                  ><img width="90" [src]="'/images/' + img" alt="Reply attachment"
+                /></a>
+              }
+            </div>
+          }
+          @if (q.state !== 'closed') {
+            <form class="stack" (ngSubmit)="answer(q.id)">
+              <label class="field"
+                >Owner reply<input name="reply" [(ngModel)]="reply[q.id]" /></label
+              ><lab-attachments
+                [files]="replyPictures[q.id] || []"
+                (uploaded)="replyPictures[q.id] = (replyPictures[q.id] || []).concat($event)"
+              />
+              <div class="row">
+                @for (option of q.options; track $index) {
+                  <button type="button" (click)="reply[q.id] = option">{{ option }}</button>
+                }
+                <button [disabled]="busy || (!reply[q.id]?.trim() && !replyPictures[q.id]?.length)">
+                  Send reply
+                </button>
+              </div>
+            </form>
+          }
+          <div class="row">
+            <button
+              (click)="store.change('PATCH', 'questions/' + q.id, { closed: q.state !== 'closed' })"
+            >
+              {{ q.state === 'closed' ? 'Reopen' : 'Close question' }}</button
+            ><a href="/classic#questions">Open in classic board ↗</a>
+          </div>
+        </article>
+      } @empty {
+        <p class="empty">No questions in this state.</p>
+      }
+    </div>
+  }
+  @case ('bundles') {
+    <div class="stack entries">
+      @for (b of bundles(); track b.id) {
+        <article class="panel stack">
+          <h2>
+            {{ b.title }} <span class="badge">{{ b.tasks.length }}</span>
+          </h2>
+          <p>{{ b.description }}</p>
+          @for (t of b.tasks; track t.id) {
+            <button class="link-button" (click)="store.open(t.id)">
+              <span class="code">{{ t.id }}</span
+              >{{ t.title }}
+            </button>
+          }
+          <a href="/classic#bundles">Manage bundle ↗</a>
+        </article>
+      } @empty {
+        <p class="empty">No bundles have been created.</p>
+      }
+    </div>
+  }
+  @case ('activity') {
+    <div class="panel events">
+      @for (e of events(); track $index) {
+        <div class="event">
+          <span class="avatar mini">{{ e.actor.slice(0, 2).toUpperCase() }}</span>
+          <div>
+            <strong>{{ e.actor }}</strong> <time>{{ e.at | date: 'medium' }}</time>
+            <p class="preserve">{{ e.text }}</p>
+            @if (e.item) {
+              <button class="link-button code" (click)="store.open(e.item)">{{ e.item }}</button>
+            }
+          </div>
+        </div>
+      } @empty {
+        <p class="empty">Activity will appear as the project changes.</p>
+      }
+    </div>
+  }
+}
