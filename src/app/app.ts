@@ -23,20 +23,32 @@ const navigation = [
 export class App {
   readonly store = inject(Store);
   readonly nav = navigation;
+  theme = signal(localStorage.getItem('board-theme') || 'system');
+  setTheme(value: string) {
+    this.theme.set(value);
+    localStorage.setItem('board-theme', value);
+    document.documentElement.dataset['theme'] = value;
+  }
+  switchProject(key: string) {
+    if (key === '__new__') {
+      this.store.dialog.set('project');
+      return;
+    }
+    if (!key) return;
+    const url = new URL(this.store.projectUrl(key, this.tab()), location.origin);
+    if (this.tab() === 'messages' && new URLSearchParams(location.search).get('room') === 'project')
+      url.searchParams.set('room', 'project');
+    location.assign(url);
+  }
   readonly tab = signal('board');
   readonly mobileNav = signal(false);
   readonly workspace = navigation.slice(0, 3);
   readonly tracking = navigation.slice(3);
-  readonly today = new Intl.DateTimeFormat(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(new Date());
   constructor() {
     const read = () => {
       const [view, query] = location.hash.slice(1).split('?');
       if (view === 'list' || (query && ['board', 'list', 'questions', 'bundles'].includes(view))) {
-        location.replace('/classic' + location.hash);
+        location.replace('classic' + location.hash);
         return;
       }
       this.tab.set(this.nav.some((n) => n.key === view) ? view : 'board');

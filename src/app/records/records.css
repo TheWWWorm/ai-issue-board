@@ -1,3 +1,26 @@
+.question {
+  border-inline-start: 4px solid var(--line);
+}
+.question[data-state='open'] {
+  border-inline-start-color: #c2943d;
+}
+.question[data-state='answered'] {
+  border-inline-start-color: #64956c;
+}
+.question[data-state='open'] .state {
+  color: light-dark(#77551c, #f2cf90);
+  background: light-dark(#f9edcf, #4b3c26);
+}
+.related {
+  display: grid;
+  gap: 5px;
+}
+.related a {
+  width: fit-content;
+}
+.related b {
+  margin-right: 4px;
+}
 .entries {
   margin-top: 15px;
 }

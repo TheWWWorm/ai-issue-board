@@ -1,6 +1,6 @@
 # Working on AI Issue Board
 
-Keep application code and generic test fixtures here. Put real project tasks, source configurations, message databases and screenshots in their owning projects. Use one host per live project and exercise network workflows with independent clients. Preserve the classic CLI and project data format when changing behavior.
+Keep application code and generic test fixtures here. Put real project tasks, source configurations, message databases and screenshots in their owning projects. Serve registered projects through one workspace host and exercise network workflows with independent clients. Preserve the classic CLI and project data format when changing behavior.
 
 Keep Angular components, templates and styles in their feature directories. Use native controls, visible labels, keyboard focus, text labels for statuses and locally bundled assets. Run the backend and browser suites through the commands in README.md. Keep regressions with their changes. Never create pull requests.
 

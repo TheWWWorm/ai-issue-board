@@ -49,6 +49,6 @@ h3 {
 }
 .error {
   padding: 8px;
-  background: #ffede3;
-  color: #872e19;
+  background: light-dark(#ffede3, #532e28);
+  color: light-dark(#872e19, #ffd3c4);
 }

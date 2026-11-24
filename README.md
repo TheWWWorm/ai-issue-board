@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Open [the demo](http://127.0.0.1:8792). It creates an editable example documentation project in `.local/demo` on first launch and remembers subsequent changes. Stop the host with Ctrl+C. To choose a different port use `npm start -- --port 8800`.
+Open [the demo](http://127.0.0.1:8792). It creates editable documentation and release engineering projects in `.local/demo` on first launch and remembers subsequent changes. Stop the host with Ctrl+C. To choose a different port use `npm start -- --port 8800`.
 
 ## Start a real project
 
@@ -26,7 +26,15 @@ python board.py --project "../Atlas Docs" add "Review onboarding" --type task --
 python board.py --project "../Atlas Docs" serve --port 8793
 ```
 
-Open [the project workspace](http://127.0.0.1:8793). Each project has its own process, URL and data directory. Git and GitHub are optional. See the [project configuration and migration guide](docs/projects.md) for board storage, validation rules, Markdown findings, GitHub sync, backups and rehearsing a migration.
+Open [the project workspace](http://127.0.0.1:8793). Use the **Project** menu to switch boards or choose **New project…**. Each board has its own issues, claims, questions, attachments and URL. One host can serve them all. To register existing boards under a shared workspace directory, run the following with your project paths.
+
+```sh
+python board.py --project "../Cursed Lands" serve --workspace "../Development Workspace" --with-project "../Demiurges" --port 8793
+```
+
+**Messages → Workspace chat** reaches every project. Use **Mention a project** or type its `@slug` to link its board. **Project chat** opens the selected project's own history. The question count beside a project shows how many questions await a reply. The **Theme** control follows the system by default and remembers a Light or Dark override in this browser.
+
+Git and GitHub are optional. See the [project configuration and migration guide](docs/projects.md) for board storage, validation rules, Markdown findings, GitHub sync, backups and rehearsing a migration.
 
 ## Work from several computers
 

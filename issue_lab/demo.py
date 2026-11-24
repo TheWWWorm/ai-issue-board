@@ -51,7 +51,13 @@ def main():
     parser.add_argument("--directory", type=Path, default=Path(__file__).resolve().parents[1] / ".local" / "demo")
     args = parser.parse_args()
     seed(args.directory)
-    serve(Board(args.directory), args.port, 0, False)
+    other = args.directory / ".demo-projects" / "release-engineering"
+    if not other.exists():
+        folder = other / ".issue-board"
+        folder.mkdir(parents=True)
+        (folder / "sources.json").write_text(json.dumps({"name":"Release Engineering · Demo","prefix":"REL"}),encoding="utf-8")
+        Board(other).add_manual("Review the release checklist", area="Delivery")
+    serve(Board(args.directory), args.port, 0, False, additional=[other])
 
 
 if __name__ == "__main__":

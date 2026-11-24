@@ -1,27 +1,45 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
-import { Detail, Snapshot, Team } from './models';
+import { Detail, Snapshot, Team, Project } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class Store {
   private http = inject(HttpClient);
   readonly board = signal<Snapshot | null>(null);
   readonly team = signal<Team>({ workers: [], messages: [] });
+  readonly directory = signal<{ current: string; projects: Project[] }>({
+    current: '',
+    projects: [],
+  });
+  readonly globalTeam = signal<Team>({ workers: [], messages: [] });
   readonly actor = signal(localStorage.getItem('issue-lab.worker') || '');
-  readonly joined = computed(() => this.team().workers.some((w) => w.name === this.actor()));
+  readonly joined = computed(() => this.globalTeam().workers.some((w) => w.name === this.actor()));
   readonly error = signal('');
   readonly online = signal(false);
   readonly selected = signal<Detail | null>(null);
+  readonly byId = computed(() => new Map(this.items().map((t) => [t.id, t])));
+  followIssue(event: MouseEvent, id: string) {
+    if (
+      event.button === 0 &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.shiftKey &&
+      !event.altKey
+    ) {
+      event.preventDefault();
+      void this.open(id);
+    }
+  }
   readonly items = computed(() => this.board()?.items ?? []);
-  readonly dialog = signal<'' | 'new' | 'join' | 'detail'>('');
+  readonly dialog = signal<'' | 'new' | 'join' | 'detail' | 'project'>('');
   private serial = 0;
   private refreshing = false;
   private detailSerial = 0;
 
   async request<T>(method: string, path: string, body?: unknown) {
     return firstValueFrom(
-      this.http.request<T>(method, '/api/' + path, {
+      this.http.request<T>(method, 'api/' + path, {
         body,
         headers: { 'X-Board-Worker': this.actor() || 'human' },
       }),
@@ -32,15 +50,19 @@ export class Store {
     this.refreshing = true;
     const serial = ++this.serial;
     try {
-      const [rev, team] = await Promise.all([
+      const [rev, team, directory, globalTeam] = await Promise.all([
         this.request<{ rev: string }>('GET', 'rev'),
         this.request<Team>('GET', 'team'),
+        this.request<{ current: string; projects: Project[] }>('GET', 'workspace'),
+        this.request<Team>('GET', 'workspace/team'),
       ]);
       const changed = force || rev.rev !== this.board()?.rev;
       const board = changed ? await this.request<Snapshot>('GET', 'board') : null;
       if (serial !== this.serial) return;
       if (board) this.board.set(board);
       this.team.set(team);
+      this.directory.set(directory);
+      this.globalTeam.set(globalTeam);
       this.online.set(true);
       if (board && this.selected() && this.dialog() === 'detail')
         await this.open(this.selected()!.id);
@@ -82,6 +104,8 @@ export class Store {
         this.dialog.set('detail');
         const url = new URL(location.href);
         if (updateUrl && url.searchParams.get('issue') !== id) {
+          if (this.directory().current)
+            url.pathname = '/p/' + encodeURIComponent(this.directory().current) + '/';
           url.searchParams.set('issue', id);
           history.pushState(null, '', url);
         }
@@ -90,6 +114,28 @@ export class Store {
       this.report(error);
     }
   }
+  projectUrl(slug: string, tab = 'board', issue = '') {
+    return (
+      '/p/' +
+      encodeURIComponent(slug) +
+      '/' +
+      (issue ? '?issue=' + encodeURIComponent(issue) : '') +
+      '#' +
+      tab
+    );
+  }
+  issueUrl(id: string) {
+    return this.projectUrl(this.directory().current, 'board', id);
+  }
+  readonly pendingByIssue = computed(() => {
+    const counts = new Map<string, number>();
+    for (const q of this.board()?.questions || [])
+      if (q.state === 'open') for (const id of q.items) counts.set(id, (counts.get(id) || 0) + 1);
+    return counts;
+  });
+  questionCount = computed(
+    () => this.board()?.questions.filter((q) => q.state === 'open').length || 0,
+  );
   close(clearUrl = true) {
     this.detailSerial++;
     this.selected.set(null);

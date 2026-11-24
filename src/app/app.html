@@ -24,19 +24,25 @@
           [href]="'#' + n.key"
           [class.current]="tab() === n.key"
           [attr.aria-current]="tab() === n.key ? 'page' : null"
-          ><lab-icon [name]="n.icon" />{{ n.name }}</a
-        >
+          ><lab-icon [name]="n.icon" />{{ n.name }}
+          @if (n.key === 'questions' && store.questionCount()) {
+            <span
+              class="nav-count"
+              [attr.aria-label]="store.questionCount() + ' waiting for an answer'"
+              >{{ store.questionCount() }}</span
+            >
+          }
+        </a>
       }
     </div>
     <div class="nav-foot">
-      <a href="/classic"
+      <a href="classic"
         ><lab-icon name="panels-top-left" />Classic board<lab-icon
           class="trail"
           name="arrow-up-right"
       /></a>
       <button (click)="store.dialog.set('join')">
-        <span class="avatar">{{ store.actor().slice(0, 2).toUpperCase() || '·' }}</span
-        ><span
+        <span class="avatar">{{ store.actor().slice(0, 2).toUpperCase() || '·' }}</span><span
           >{{ store.joined() ? store.actor() : 'Join workspace'
           }}<small>{{ store.joined() ? 'Switch worker' : 'Choose a worker name' }}</small></span
         ><lab-icon class="trail" name="chevrons-up-down" />
@@ -52,9 +58,34 @@
       >
         <lab-icon name="menu" />
       </button>
-      <lab-icon name="folder-open" /><span>Projects</span><span class="sep">/</span
-      ><strong>{{ store.board()?.meta?.project || 'Workspace' }}</strong>
-      <span class="spacer"></span><span class="date">{{ today }}</span
+      <label class="project-choice"
+        ><lab-icon name="folder-open" /><span>Project</span>
+        <select
+          aria-label="Project"
+          #project
+          (change)="switchProject(project.value); project.value = store.directory().current"
+        >
+          @for (p of store.directory().projects; track p.slug) {
+            <option [value]="p.slug" [selected]="p.slug === store.directory().current">
+              {{ p.name }}{{ p.waiting ? ' · ' + p.waiting + ' waiting' : '' }}
+            </option>
+          }
+          <option value="__new__">＋ New project…</option>
+        </select></label
+      >
+      <span class="spacer"></span
+      ><label class="theme-control"
+        ><span>Theme</span
+        ><select
+          aria-label="Theme"
+          #appearance
+          [value]="theme()"
+          (change)="setTheme(appearance.value)"
+        >
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select></label
       ><span class="live" [class.off]="!store.online()"
         ><i></i>{{ store.online() ? 'Connected' : 'Connecting' }}</span
       >

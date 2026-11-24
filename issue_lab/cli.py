@@ -50,6 +50,8 @@ def main(argv=None, board: Board | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     cmd = sub.add_parser("serve", help="open the web board on this machine")
+    cmd.add_argument("--workspace", type=Path, help="workspace directory for projects and shared messages")
+    cmd.add_argument("--with-project", action="append", type=Path, default=[], help="register another existing project directory")
     cmd.add_argument("--port", type=int, default=8791)
     cmd.add_argument("--sync-minutes", type=float, default=10, help="GitHub refresh interval; 0 turns it off")
     cmd.add_argument("--no-sync", action="store_true", help="do not contact GitHub at start")
@@ -178,7 +180,7 @@ def run(board: Board, args) -> int:
     if args.command == "team":
         return run_team(args)
     if args.command == "serve":
-        serve(board, args.port, args.sync_minutes, not args.no_sync)
+        serve(board, args.port, args.sync_minutes, not args.no_sync, args.workspace, args.with_project)
     elif args.command == "sync":
         result = board.sync()
         print(f"{result['issues']} GitHub issues at {result['at']} (via {result['via']})")

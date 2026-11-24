@@ -13,8 +13,12 @@
   @for (m of metrics(); track m.title) {
     <div class="metric">
       <div class="metric-top">
-        <span>{{ m.title }}</span
-        ><span [class]="'tile ' + m.tone"><lab-icon [name]="m.icon" /></span>
+        @if (m.title === 'Awaiting answer') {
+          <a href="#questions">{{ m.title }}</a>
+        } @else {
+          <span>{{ m.title }}</span>
+        }
+        <span [class]="'tile ' + m.tone"><lab-icon [name]="m.icon" /></span>
       </div>
       <strong>{{ m.value }}</strong>
     </div>
@@ -108,6 +112,9 @@
               </span>
               <strong>{{ t.title }}</strong><span class="chips"
                 ><span class="type" [attr.data-kind]="t.type">{{ t.type }}</span>
+                @if (store.pendingByIssue().get(t.id)) {
+                  <span class="waiting">Needs answer</span>
+                }
                 @if (t.area) {
                   <span class="area">{{ t.area }}</span>
                 }
@@ -156,8 +163,7 @@
             <tr>
               <td>
                 <button class="link-button" (click)="pick(t)">
-                  <small class="code">{{ t.id }}</small
-                  >{{ t.title }}
+                  <small class="code">{{ t.id }}</small>{{ t.title }}
                 </button>
               </td>
               <td>{{ labels[t.status] }}</td>

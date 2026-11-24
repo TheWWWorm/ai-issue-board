@@ -17,6 +17,20 @@ Poll using the greatest processed message ID as `--after`. Responses are ordered
 
 Claims persist across restarts. Repeating your own claim or release is safe. A competing claim or release returns HTTP 409. Reclaim an abandoned worker's tasks through the trusted team's handoff process. Worker handles are attribution labels and every team member can assume one.
 
+## Multiple projects and workspace messages
+
+`GET /api/workspace` lists project names, stable slugs and counts of questions waiting for answers. Use a project URL such as `http://127.0.0.1:8793/p/demiurges` for project-specific commands. Root-level task endpoints address the startup project for compatibility. Issue IDs can repeat in different projects.
+
+Use `team --workspace` for the shared conversation. Its message cursors are independent of each project's chat. Include a project mention as `@slug` in the text. The API returns recognized slugs in each workspace message’s `mentions` array. A workspace message can also attach a qualified issue ID.
+
+```sh
+python board.py team --url http://127.0.0.1:8793 --workspace --worker atlas join
+python board.py team --url http://127.0.0.1:8793 --workspace --worker atlas send "Ready for @demiurges" --item demiurges/DEM-1
+python board.py team --url http://127.0.0.1:8793 --workspace messages --after 0
+```
+
+The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages`. All registered projects share these endpoints. Project names and task data are visible to trusted users on the workspace host.
+
 ## Common HTTP operations
 
 | Operation | Method and route | Request |

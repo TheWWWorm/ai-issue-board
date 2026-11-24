@@ -43,6 +43,6 @@ export class TaskFields {
   href(link: Link) {
     if (/^https?:\/\//i.test(link.url)) return link.url;
     const [path, hash] = link.url.split('#');
-    return '/file?path=' + encodeURIComponent(path) + (hash ? '#' + encodeURIComponent(hash) : '');
+    return 'file?path=' + encodeURIComponent(path) + (hash ? '#' + encodeURIComponent(hash) : '');
   }
 }

@@ -116,9 +116,9 @@ aside {
   display: inline-flex;
   gap: 6px;
   align-items: center;
-  border: 1px solid #c9d9c4;
-  background: #eef6e9;
-  color: #375738;
+  border: 1px solid light-dark(#c9d9c4, #50674a);
+  background: light-dark(#eef6e9, #293c2b);
+  color: light-dark(#375738, #c4e5bb);
   border-radius: 20px;
   font-size: 11px;
   font-weight: 650;
@@ -157,11 +157,11 @@ main {
   top: 8px;
 }
 .alert {
-  background: #ffebe5;
+  background: light-dark(#ffebe5, #532e28);
   border: 1px solid #d59884;
   padding: 10px 14px;
   border-radius: 8px;
-  color: #852b18;
+  color: light-dark(#852b18, #ffd3c4);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -209,5 +209,44 @@ main {
   }
   main {
     padding-top: 20px;
+  }
+}
+
+.project-choice,
+.theme-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.project-choice select {
+  max-width: min(40vw, 310px);
+  font-weight: 650;
+}
+.nav-count {
+  margin-left: auto;
+  background: #e7bd70;
+  color: #31230e;
+  border-radius: 12px;
+  min-width: 23px;
+  padding: 0 6px;
+  text-align: center;
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .topbar {
+    padding-inline: 10px;
+    gap: 5px;
+  }
+  .topbar .live,
+  .project-choice > span,
+  .theme-control > span {
+    display: none;
+  }
+  .project-choice select {
+    max-width: 45vw;
+  }
+  .theme-control select {
+    max-width: 85px;
   }
 }

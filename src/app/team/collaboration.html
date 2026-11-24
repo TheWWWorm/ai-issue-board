@@ -5,7 +5,7 @@
       {{
         view() === 'workers'
           ? 'People, agents and the issues they own.'
-          : 'Project conversations and handoffs between workers.'
+          : 'Conversations across projects and within each team.'
       }}
     </p>
   </div>
@@ -21,8 +21,9 @@
       <article class="panel">
         <div class="line">
           <div class="row">
-            <span class="avatar">{{ w.name.slice(0, 2).toUpperCase() }}</span
-            ><strong>{{ w.name }}</strong>
+            <span class="avatar">{{ w.name.slice(0, 2).toUpperCase() }}</span><strong>{{
+              w.name
+            }}</strong>
           </div>
           <span class="pill">{{ w.kind }}</span>
         </div>
@@ -32,8 +33,7 @@
         </h3>
         @for (t of w.tasks; track t.id) {
           <button class="task-link" (click)="store.open(t.id)">
-            <span class="code">{{ t.id }}</span
-            >{{ t.title }}
+            <span class="code">{{ t.id }}</span>{{ t.title }}
           </button>
         } @empty {
           <p class="muted">No current claims.</p>
@@ -44,10 +44,14 @@
     }
   </div>
 } @else {
+  <div class="row channel" aria-label="Message scope">
+    <button [attr.aria-pressed]="global()" (click)="switchChannel(true)">Workspace chat</button>
+    <button [attr.aria-pressed]="!global()" (click)="switchChannel(false)">Project chat</button>
+  </div>
   <div class="chat-layout">
     <section class="stack">
       <div class="row">
-        <h2>Message board</h2>
+        <h2>{{ global() ? 'All projects' : store.board()?.meta?.project }}</h2>
         <button [attr.aria-pressed]="inbox()" (click)="inbox.set(!inbox())">
           {{ inbox() ? 'Show all messages' : 'Addressed to me' }}
         </button>
@@ -55,17 +59,20 @@
       @for (m of messages(); track m.id) {
         <article class="panel">
           <div class="row">
-            <span class="avatar mini">{{ m.author.slice(0, 2).toUpperCase() }}</span
-            ><strong>{{ m.author }}</strong
+            <span class="avatar mini">{{ m.author.slice(0, 2).toUpperCase() }}</span><strong>{{
+              m.author
+            }}</strong
             ><time>{{ m.at | date: 'medium' }}</time>
           </div>
-          <p class="preserve message">{{ m.text }}</p>
+          <p class="preserve message">
+            <lab-references [text]="m.text" [projectsOnly]="global()" />
+          </p>
           <div class="row">
             @if (m.recipient) {
               <span class="pill">To {{ m.recipient }}</span>
             }
             @if (m.item) {
-              <button class="link-button code" (click)="store.open(m.item)">{{ m.item }}</button>
+              <a [href]="issueLink(m.item)">{{ m.item }}</a>
             }
           </div>
         </article>
@@ -81,14 +88,27 @@
       <label class="field"
         >Recipient<select name="recipient" [(ngModel)]="recipient">
           <option value="">Everyone</option>
-          @for (w of store.team().workers; track w.name) {
+          @for (w of source().workers; track w.name) {
             <option>{{ w.name }}</option>
           }
         </select></label
       >
       <label class="field"
+        >Mention a project<select #tag (change)="mention(tag.value); tag.value = ''">
+          <option value="">Choose a project…</option>
+          @for (p of store.directory().projects; track p.slug) {
+            <option [value]="p.slug">{{ p.name }}</option>
+          }
+        </select></label
+      >
+      <label class="field"
         >Related issue
-        <input name="item" [(ngModel)]="item" placeholder="Optional issue ID" /></label
+        <input
+          name="item"
+          [(ngModel)]="item"
+          [placeholder]="
+            'Issue ID in ' + (store.board()?.meta?.project || 'this project')
+          " /></label
       ><label class="field"
         >Message<textarea
           name="message"
@@ -96,7 +116,7 @@
           rows="4"
           maxlength="10000"
         ></textarea></label
-      ><small>Messages are visible to this project.</small>
+      ><small>{{ global() ? 'Visible across the workspace.' : 'Visible in this project.' }}</small>
       @if (store.joined()) {
         <button class="primary" [disabled]="busy || !text.trim()">
           <lab-icon name="send" />Send message

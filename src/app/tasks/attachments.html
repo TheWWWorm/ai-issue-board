@@ -20,8 +20,8 @@
   @if (files().length) {
     <div class="thumbs">
       @for (f of files(); track f) {
-        <a [href]="'/images/' + f" target="_blank" rel="noopener"
-          ><img [src]="'/images/' + f" alt="Attached picture"
+        <a [href]="'images/' + f" target="_blank" rel="noopener"
+          ><img [src]="'images/' + f" alt="Attached picture"
         /></a>
       }
     </div>

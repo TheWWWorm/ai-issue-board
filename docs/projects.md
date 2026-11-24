@@ -1,5 +1,11 @@
 # Projects and migration
 
+## Workspace storage
+
+Use `serve --workspace DIRECTORY` to choose the directory for the project registry and workspace messages in `workspace.sqlite3`. The default is `.workspace` beside the startup project's board data. Use **Project → New project…** to create a board in the workspace's `projects/` folder. Repeat `--with-project PATH` to register existing project directories in place. Registrations persist across restarts. Use the same workspace directory when restarting the host.
+
+Back up the workspace directory along with the registered project folders. A single project's staging command copies its project chat and board. A complete workspace backup also includes workspace chat, the project registry and all managed projects. Restore registered external projects at their recorded paths.
+
 ## Project data
 
 New projects keep their board in `.issue-board/` under the project root. The application also recognizes the earlier `tools/issue_board/` layout. The project's Markdown and GitHub records, status overrides, questions, images and custom entries remain in the owning project. One host serves all computers working on that project.

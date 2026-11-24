@@ -17,6 +17,19 @@ export class TaskDialog implements AfterViewInit {
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
   readonly classicItem = classicItem;
   readonly labels = labels;
+  projectName = '';
+  prefix = 'TASK';
+  createProject = async () => {
+    try {
+      const result = await this.store.request<{ slug: string }>('POST', 'workspace/projects', {
+        name: this.projectName,
+        prefix: this.prefix.toUpperCase().trim(),
+      });
+      location.assign(this.store.projectUrl(result.slug));
+    } catch (error) {
+      this.store.report(error);
+    }
+  };
   title = '';
   body = '';
   area = '';
@@ -26,6 +39,12 @@ export class TaskDialog implements AfterViewInit {
   name = this.store.actor();
   kind = 'human';
   busy = false;
+  private trigger = document.activeElement;
+  ngOnDestroy() {
+    this.dialog().nativeElement.close();
+    if (this.trigger instanceof HTMLElement && this.trigger.isConnected)
+      this.trigger.focus({ preventScroll: true });
+  }
   ngAfterViewInit() {
     this.dialog().nativeElement.showModal();
   }

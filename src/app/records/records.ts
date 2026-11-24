@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Attachments } from '../tasks/attachments';
+import { References } from '../references';
 import { Store } from '../store';
 import { Icon } from '../icon';
 interface Event {
@@ -12,7 +13,7 @@ interface Event {
 }
 @Component({
   selector: 'lab-records',
-  imports: [FormsModule, DatePipe, Icon, Attachments],
+  imports: [FormsModule, DatePipe, Icon, Attachments, References],
   templateUrl: './records.html',
   styleUrl: './records.css',
 })
@@ -40,7 +41,28 @@ export class Records {
   replyPictures: Record<string, string[]> = {};
   title = '';
   context = '';
-  related = '';
+  readonly search = signal('');
+  readonly related = signal<string[]>([]);
+  readonly matches = computed(() => {
+    const terms = this.search().trim().toLowerCase().split(/\s+/);
+    return terms[0]
+      ? this.store
+          .items()
+          .filter(
+            (t) =>
+              !this.related().includes(t.id) &&
+              terms.every((word) => (t.id + ' ' + t.title).toLowerCase().includes(word)),
+          )
+          .slice(0, 8)
+      : [];
+  });
+  attach(id: string) {
+    this.related.update((ids) => [...ids, id]);
+    this.search.set('');
+  }
+  detach(id: string) {
+    this.related.update((ids) => ids.filter((x) => x !== id));
+  }
   reply: Record<string, string> = {};
   creation = false;
   busy = false;
@@ -63,9 +85,30 @@ export class Records {
       this.creation = false;
       this.title = '';
       this.context = '';
-      this.related = '';
+      this.related.set([]);
+      this.search.set('');
     });
   }
+  evidenceUrl(url: string) {
+    if (/^https?:\/\//i.test(url)) return url;
+    const [path, fragment] = url.split('#');
+    return (
+      'file?path=' + encodeURIComponent(path) + (fragment ? '#' + encodeURIComponent(fragment) : '')
+    );
+  }
+  readonly states: Record<string, string> = {
+    open: 'Needs answer',
+    answered: 'Answered',
+    closed: 'Closed',
+  };
+  counts = computed(() => {
+    const q = this.store.board()?.questions || [];
+    return {
+      open: q.filter((x) => x.state === 'open').length,
+      answered: q.filter((x) => x.state === 'answered').length,
+      closed: q.filter((x) => x.state === 'closed').length,
+    };
+  });
   async create() {
     if (this.busy) return;
     this.busy = true;
@@ -80,7 +123,7 @@ export class Records {
                 title: this.title,
                 context: this.context,
                 images: this.pictures,
-                items: this.related ? [this.related] : [],
+                items: this.related(),
                 by: this.store.actor() || 'human',
               }
             : { title: this.title, description: this.context },
@@ -88,7 +131,8 @@ export class Records {
       ) {
         this.title = '';
         this.context = '';
-        this.related = '';
+        this.related.set([]);
+        this.search.set('');
         this.pictures = [];
         this.creation = false;
       }

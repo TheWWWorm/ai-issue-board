@@ -97,7 +97,7 @@ test('board navigation, attachments, owner questions, and narrow layouts', async
   await page.getByRole('button', { name: 'List', exact: true }).click();
   await page.getByLabel('Search issues').fill('contrast');
   await expect(page.locator('tbody tr')).toHaveCount(1);
-  await page.getByRole('link', { name: 'Questions', exact: true }).click();
+  await page.getByRole('link', { name: /^Questions/ }).click();
   await page.getByLabel('Owner reply').fill('Use current articles.');
   await page.getByRole('button', { name: 'Send reply' }).click();
   await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
@@ -121,4 +121,94 @@ test('board navigation, attachments, owner questions, and narrow layouts', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.goto(host + '/classic#questions');
   await expect(page.locator('[data-view="questions"]')).toBeVisible();
+});
+
+test('projects share workspace chat, retain their own rooms and open tagged issues', async ({
+  page,
+  host,
+}) => {
+  await page.goto(host);
+  await page.getByRole('combobox', { name: 'Project', exact: true }).selectOption('__new__');
+  await page.getByLabel('Project name').fill('Demiurges');
+  await page.getByLabel('Issue prefix').fill('DEM');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page).toHaveURL(/\/p\/demiurges\//);
+  await expect(page.locator('.card')).toHaveCount(0);
+  await page.getByRole('button', { name: /join workspace.*choose/i }).click();
+  await page.getByLabel('Worker handle').fill('morgan');
+  await page.getByRole('dialog').getByRole('button', { name: 'Join workspace' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Messages', exact: true }).click();
+  await page.getByLabel('Mention a project').selectOption('demiurges');
+  await page.getByLabel('Message', { exact: true }).press('End');
+  await page.getByLabel('Message', { exact: true }).pressSequentially('Review the build');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByRole('link', { name: '@demiurges' })).toBeVisible();
+  await page.getByRole('button', { name: 'Project chat' }).click();
+  await page.getByLabel('Message', { exact: true }).fill('Demiurges room only');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByText('Demiurges room only', { exact: true })).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Project', exact: true })
+    .selectOption('atlas-documentation-demo');
+  await expect(page.getByRole('button', { name: 'Project chat' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.getByText('Demiurges room only', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Workspace chat' }).click();
+  await expect(page.getByRole('link', { name: '@demiurges' })).toHaveAttribute(
+    'href',
+    '/p/demiurges/#board',
+  );
+  await page.getByRole('link', { name: '@demiurges' }).click();
+  await expect(page).toHaveURL(/\/p\/demiurges\/#board/);
+});
+
+test('dark appearance, question indicators, actual issue links and visible close', async ({
+  page,
+  host,
+}) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(host);
+  const background = () =>
+    page.locator('html').evaluate((el) => getComputedStyle(el).backgroundColor);
+  await expect.poll(background).toBe('rgb(20, 27, 23)');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
+  await expect.poll(background).toBe('rgb(245, 246, 241)');
+  await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
+  await page.getByRole('link', { name: /^Questions/ }).click();
+  await expect(page.locator('.nav-count')).toHaveText('1');
+  await expect(page.getByText('Needs answer', { exact: true })).toBeVisible();
+  const link = page.getByRole('link', { name: /DOC-3 Group related/ });
+  await expect(link).toHaveAttribute('href', '/p/atlas-documentation-demo/?issue=DOC-3#board');
+  await link.click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Group related articles by topic' }),
+  ).toBeVisible();
+  await dialog.locator('details').first().locator('summary').click();
+  await dialog.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const close = dialog.getByRole('button', { name: 'Close dialog' });
+  await expect(close).toHaveText('Close');
+  await expect(close).toBeInViewport();
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(link).toBeFocused();
+  await page.getByLabel('Owner reply').fill('Approved');
+  await page.getByRole('button', { name: 'Send reply' }).click();
+  await expect(page.locator('.nav-count')).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('answered');
+  await expect(page.locator('article .state')).toHaveText('Answered');
+  await page.getByRole('button', { name: 'Ask a question' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Who will verify the keyboard behavior?');
+  await page.getByLabel('Related issues', { exact: true }).fill('keyboard');
+  await page.getByRole('button', { name: /DOC-1 · Make the search field/ }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Show' }).selectOption('open');
+  await expect(page.getByRole('link', { name: /DOC-1 Make the search field/ })).toBeVisible();
 });

@@ -1,24 +1,34 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <script>document.documentElement.dataset.theme = localStorage.getItem('board-theme') || 'system';</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI Issue Board</title>
 <style>
-:root {
-  --bg: #f3f4f7; --panel: #ffffff; --ink: #1a2233; --muted: #667085; --line: #dde1e9; --soft: #eef1f6;
-  --accent: #2563eb; --accent-ink: #ffffff; --new: #d97706; --active: #2563eb; --resolved: #16a34a;
-  --fixed: #65a30d; --tested: #0d9488; --verified: var(--resolved);
-  --closed: #8892a4; --p1: #dc2626; --p2: #ea580c; --p3: #64748b; --shadow: 0 8px 30px rgba(16, 24, 40, .16);
+:root {color-scheme:light dark;
+  --bg: light-dark(#f3f4f7, #11141a);
+  --panel: light-dark(#ffffff, #1a1e26);
+  --ink: light-dark(#1a2233, #e4e8ef);
+  --muted: light-dark(#667085, #98a3b6);
+  --line: light-dark(#dde1e9, #2b313c);
+  --soft: light-dark(#eef1f6, #232934);
+  --accent: light-dark(#2563eb, #6ea0ff);
+  --accent-ink: light-dark(#ffffff, #0d1422);
+  --new: light-dark(#d97706, #f0a23b);
+  --active: light-dark(#2563eb, #6ea0ff);
+  --resolved: light-dark(#16a34a, #4cc27a);
+  --fixed: light-dark(#65a30d, #a3d65c);
+  --tested: light-dark(#0d9488, #2dd4bf);
+  --verified: var(--resolved);
+  --closed: light-dark(#8892a4, #6f7a8c);
+  --p1: light-dark(#dc2626, #f87171);
+  --p2: light-dark(#ea580c, #fb923c);
+  --p3: light-dark(#64748b, #94a3b8);
+  --shadow: 0 8px 30px rgba(16, 24, 40, .16);
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #11141a; --panel: #1a1e26; --ink: #e4e8ef; --muted: #98a3b6; --line: #2b313c; --soft: #232934;
-    --accent: #6ea0ff; --accent-ink: #0d1422; --new: #f0a23b; --active: #6ea0ff; --resolved: #4cc27a;
-    --fixed: #a3d65c; --tested: #2dd4bf; --verified: var(--resolved);
-    --closed: #6f7a8c; --p1: #f87171; --p2: #fb923c; --p3: #94a3b8; --shadow: 0 8px 30px rgba(0, 0, 0, .5);
-  }
-}
+:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
 * { box-sizing: border-box; }
 html, body { height: 100%; }
 body { margin: 0; font: 14px/1.45 system-ui, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
@@ -165,7 +175,7 @@ nav a .count { display: inline-block; min-width: 18px; margin-left: 5px; padding
     <a data-view="questions" href="#questions" title="Questions waiting for your answer">Questions to me<span class="count" id="qcount" hidden></span></a>
   </nav>
   <span class="grow"></span>
-  <a href="/">AI Issue Board</a>
+  <a href="./">AI Issue Board</a>
   <span id="sync"></span>
   <button id="syncnow" title="Fetch the GitHub issues again">Sync now</button>
   <button id="newitem" class="primary">New entry</button>
@@ -225,7 +235,7 @@ function fill(node, ...kids) {
 
 async function api(method, url, body) {
   const write = method !== 'GET';
-  const reply = await fetch(url, {
+  const reply = await fetch(url.startsWith('/') ? '.' + url : url, {
     method, headers: write ? {'Content-Type': 'application/json'} : {},
     body: write ? JSON.stringify(body || {}) : undefined,
   });
@@ -539,8 +549,8 @@ const QSTATE = {open: 'Waiting for you', answered: 'You replied', closed: 'Close
 function shots(files, remove) {
   if (!files || !files.length) return null;
   return el('div', {class: 'shots'}, files.map((file, index) => el('span', {class: 'shot'},
-    el('a', {href: '/images/' + encodeURIComponent(file), target: '_blank', rel: 'noopener', title: 'Open full size'},
-      el('img', {src: '/images/' + encodeURIComponent(file), alt: 'attached image', loading: 'lazy'})),
+    el('a', {href: 'images/' + encodeURIComponent(file), target: '_blank', rel: 'noopener', title: 'Open full size'},
+      el('img', {src: 'images/' + encodeURIComponent(file), alt: 'attached image', loading: 'lazy'})),
     remove && el('button', {class: 'quiet', text: '✕', title: 'Remove picture', onclick: () => remove(index)}))));
 }
 
@@ -726,7 +736,7 @@ function target(url, base) {
   for (const piece of path.split('/')) {
     if (piece === '..') parts.pop(); else if (piece && piece !== '.') parts.push(piece);
   }
-  return '/file?path=' + encodeURIComponent(parts.join('/')) + (fragment ? '#' + fragment : '');
+  return 'file?path=' + encodeURIComponent(parts.join('/')) + (fragment ? '#' + fragment : '');
 }
 
 function anchor(text, url, base) {

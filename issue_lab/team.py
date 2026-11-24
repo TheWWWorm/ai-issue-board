@@ -15,9 +15,9 @@ def handle(value):
 
 
 class Team:
-    def __init__(self, board):
+    def __init__(self, board, path=None):
         self.board = board
-        self.path = board.data.parent / "team.sqlite3"
+        self.path = path or board.data.parent / "team.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
             db.executescript("""

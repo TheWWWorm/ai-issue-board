@@ -2,22 +2,51 @@ import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 import { Message } from '../models';
+import { References } from '../references';
 import { Store } from '../store';
 import { Icon } from '../icon';
 
 @Component({
   selector: 'lab-collaboration',
-  imports: [FormsModule, DatePipe, Icon],
+  imports: [FormsModule, DatePipe, Icon, References],
   templateUrl: './collaboration.html',
   styleUrl: './collaboration.css',
 })
 export class Collaboration {
   readonly store = inject(Store);
   readonly view = input.required<string>();
+  readonly global = signal(new URLSearchParams(location.search).get('room') !== 'project');
+  private drafts = new Map<boolean, { text: string; recipient: string; item: string }>();
+  readonly source = computed(() => (this.global() ? this.store.globalTeam() : this.store.team()));
+  private channel() {
+    return this.global() ? 'workspace/team' : 'team';
+  }
+  switchChannel(global: boolean) {
+    if (this.busy || global === this.global()) return;
+    this.drafts.set(this.global(), { text: this.text, recipient: this.recipient, item: this.item });
+    const draft = this.drafts.get(global);
+    this.text = draft?.text || '';
+    this.recipient = draft?.recipient || '';
+    this.item = draft?.item || '';
+    const url = new URL(location.href);
+    if (global) url.searchParams.delete('room');
+    else url.searchParams.set('room', 'project');
+    history.replaceState(null, '', url);
+    this.global.set(global);
+    this.older.set([]);
+    this.inbox.set(false);
+  }
+  mention(slug: string) {
+    if (slug) this.text += (this.text && !this.text.endsWith(' ') ? ' ' : '') + '@' + slug + ' ';
+  }
+  issueLink(item: string) {
+    const [slug, id] = this.global() ? item.split('/') : [this.store.directory().current, item];
+    return this.store.projectUrl(slug, 'board', id);
+  }
   readonly inbox = signal(false);
   readonly older = signal<Message[]>([]);
   readonly timeline = computed(() => {
-    const unique = new Map([...this.older(), ...this.store.team().messages].map((m) => [m.id, m]));
+    const unique = new Map([...this.older(), ...this.source().messages].map((m) => [m.id, m]));
     return [...unique.values()].sort((a, b) => b.id - a.id);
   });
   readonly messages = computed(() =>
@@ -26,10 +55,12 @@ export class Collaboration {
   readonly earliest = computed(() => this.timeline().at(-1)?.id || 0);
   async earlier() {
     try {
+      const channel = this.channel();
       const rows = await this.store.request<Message[]>(
         'GET',
-        'team/messages?before=' + this.earliest(),
+        channel + '/messages?before=' + this.earliest(),
       );
+      if (channel !== this.channel()) return;
       this.older.update((previous) => [...rows, ...previous]);
     } catch (error) {
       this.store.report(error);
@@ -53,12 +84,18 @@ export class Collaboration {
         worker: this.store.actor(),
         text: this.text,
         recipient: this.recipient,
-        item: this.item.trim(),
+        item:
+          this.item.trim() && this.global()
+            ? this.store.directory().current + '/' + this.item.trim()
+            : this.item.trim(),
       };
-      const signature = JSON.stringify(body);
+      const signature = this.channel() + JSON.stringify(body);
       if (this.retry?.signature !== signature) this.retry = { signature, id: crypto.randomUUID() };
       if (
-        await this.store.change('POST', 'team/messages', { ...body, request_id: this.retry.id })
+        await this.store.change('POST', this.channel() + '/messages', {
+          ...body,
+          request_id: this.retry.id,
+        })
       ) {
         this.text = '';
         this.retry = null;

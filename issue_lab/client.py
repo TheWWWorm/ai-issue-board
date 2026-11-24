@@ -12,6 +12,7 @@ def team_args(sub):
     team = sub.add_parser("team", help="collaborate through the running project server")
     team.add_argument("--url", default=os.environ.get("BOARD_URL", "http://127.0.0.1:8791"))
     team.add_argument("--worker", default=os.environ.get("BOARD_AUTHOR"))
+    team.add_argument("--workspace", action="store_true", help="use workspace-wide messaging and worker directory")
     actions = team.add_subparsers(dest="action", required=True)
     actions.add_parser("status", help="show workers and the latest messages")
     join = actions.add_parser("join", help="register a human or agent handle")
@@ -35,7 +36,7 @@ def team_args(sub):
 
 
 def run_team(args):
-    path = "/api/team"
+    path = "/api/workspace/team" if args.workspace else "/api/team"
     method, body = "GET", None
     if args.action == "api":
         import sys

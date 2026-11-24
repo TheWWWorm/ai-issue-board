@@ -1,16 +1,32 @@
 <dialog #panel aria-labelledby="dialog-title" (cancel)="store.close()">
-  <div class="line">
+  <div class="line dialog-bar">
     <span class="eyebrow">{{
       store.dialog() === 'detail' ? store.selected()?.id : 'Workspace'
-    }}</span
-    ><button class="quiet" aria-label="Close dialog" (click)="store.close()">
-      <lab-icon name="x" />
+    }}</span><button class="quiet" aria-label="Close dialog" (click)="store.close()">
+      <lab-icon name="x" /> Close
     </button>
   </div>
   @if (store.error()) {
     <p class="error" role="alert">{{ store.error() }}</p>
   }
   @switch (store.dialog()) {
+    @case ('project') {
+      <h2 id="dialog-title">New project</h2>
+      <form class="stack" (ngSubmit)="submit(createProject)">
+        <label class="field"
+          >Project name<input
+            name="name"
+            [(ngModel)]="projectName"
+            maxlength="80"
+            required
+            autofocus
+        /></label>
+        <label class="field"
+          >Issue prefix<input name="prefix" [(ngModel)]="prefix" maxlength="16" required
+        /></label>
+        <button class="primary" [disabled]="busy || !projectName.trim()">Create project</button>
+      </form>
+    }
     @case ('new') {
       <h2 id="dialog-title">New issue</h2>
       <form class="stack" (ngSubmit)="submit(create)">
@@ -108,8 +124,8 @@
         @if (t.images?.length) {
           <div class="shots">
             @for (i of t.images; track i.file) {
-              <a [href]="'/images/' + i.file" target="_blank" rel="noopener"
-                ><img [src]="'/images/' + i.file" alt="Issue attachment"
+              <a [href]="'images/' + i.file" target="_blank" rel="noopener"
+                ><img [src]="'images/' + i.file" alt="Issue attachment"
               /></a>
             }
           </div>

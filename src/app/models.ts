@@ -37,6 +37,7 @@ export interface Question {
   title: string;
   context: string;
   state: string;
+  links: Link[];
   asked_by: string;
   asked_at: string;
   items: string[];
@@ -63,6 +64,11 @@ export interface Snapshot {
     stale_server: boolean;
     sync_error: string;
   };
+}
+export interface Project {
+  slug: string;
+  name: string;
+  waiting: number;
 }
 export interface Worker {
   name: string;
@@ -95,4 +101,4 @@ export const labels: Record<string, string> = {
   verified: 'Verified',
   closed: 'Closed',
 };
-export const classicItem = (id: string) => '/classic#board?item=' + encodeURIComponent(id);
+export const classicItem = (id: string) => 'classic#board?item=' + encodeURIComponent(id);
