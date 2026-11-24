@@ -64,7 +64,7 @@
       <a [href]="href(l)" target="_blank" rel="noopener">{{ l.title }}</a>
     }
     @for (l of task().links; track $index) {
-      <div class="line">
+      <div class="evidence-row">
         <a [href]="href(l)" target="_blank" rel="noopener">{{ l.title }}</a><button
           (click)="store.change('DELETE', path() + '/links/' + $index, {})"
         >
@@ -72,14 +72,17 @@
         </button>
       </div>
     }
-    <form class="stack" (ngSubmit)="link()">
-      <label class="field">URL or project path<input name="url" [(ngModel)]="url" /></label
-      ><label class="field">Link label<input name="caption" [(ngModel)]="caption" /></label
-      ><button [disabled]="!url.trim()">Attach link</button>
-    </form>
+    <details>
+      <summary>Add a link</summary>
+      <form class="stack" (ngSubmit)="link()">
+        <label class="field">URL or project path<input name="url" [(ngModel)]="url" /></label
+        ><label class="field">Link label<input name="caption" [(ngModel)]="caption" /></label
+        ><button [disabled]="!url.trim()">Attach link</button>
+      </form>
+    </details>
     <lab-attachments [immediate]="true" class="files" (uploaded)="upload($event)" />
     @for (s of task().similar; track s.id) {
-      <button class="link-button" (click)="store.open(s.id)">Similar issue · {{ s.id }}</button>
+      <button class="link-button" (click)="store.open(s.id)">Similar issue Â· {{ s.id }}</button>
     }
   </div>
 </details>

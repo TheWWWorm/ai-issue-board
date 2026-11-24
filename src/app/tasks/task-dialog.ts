@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, inject, viewChild } from '@angular/core';
+import { AfterViewInit, Component, computed, ElementRef, inject, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Attachments } from './attachments';
@@ -21,6 +21,7 @@ export class TaskDialog implements AfterViewInit {
   readonly recordLink = recordLink;
   readonly classicItem = classicItem;
   readonly labels = labels;
+  readonly recentNotes = computed(() => [...(this.store.selected()?.notes ?? [])].reverse());
   projectName = '';
   prefix = 'TASK';
   createProject = async () => {

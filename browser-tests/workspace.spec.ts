@@ -393,3 +393,52 @@ test('issue details show source discussion, references and screenshots', async (
   await expect(dialog.getByRole('heading', { name: 'GitHub comments' })).toBeVisible();
   await expect(dialog.getByRole('img', { name: 'Original screenshot' })).toBeVisible();
 });
+test('long evidence and full-width issue notes share one reading flow', async ({ page, host }) => {
+  const path = 'tests/regressions/test_shared_workflow.py::test_' + 'worker_handoff_'.repeat(15);
+  const created = await page.request.post(host + '/api/items', {
+    data: {
+      title: 'Investigate a shared workflow',
+      body: 'The report has a long regression reference.',
+    },
+  });
+  expect(created.ok()).toBe(true);
+  const { id } = await created.json();
+  const item = host + '/api/items/' + id;
+  expect(
+    (await page.request.post(item + '/links', { data: { url: path, title: path } })).ok(),
+  ).toBe(true);
+  for (const text of ['Initial findings', 'Latest decision']) {
+    expect(
+      (await page.request.post(item + '/notes', { data: { by: 'reviewer', text } })).ok(),
+    ).toBe(true);
+  }
+  await page.goto(host + '/?issue=' + id);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByText('Evidence and similar issues', { exact: true }).click();
+  for (const width of [1360, 820, 390, 320]) {
+    await page.setViewportSize({ width, height: 920 });
+    const note = dialog.locator('.note').first();
+    const notes = (await note.boundingBox())!;
+    const panel = (await dialog.boundingBox())!;
+    const link = (await dialog.getByRole('link', { name: path }).boundingBox())!;
+    const remove = (await dialog.getByRole('button', { name: 'Remove link' }).boundingBox())!;
+    expect(notes.width).toBeGreaterThan(panel.width * 0.84);
+    expect(notes.y).toBeGreaterThanOrEqual(
+      Math.max(link.y + link.height, remove.y + remove.height),
+    );
+    expect(link.x + link.width <= remove.x + 1 || link.y + link.height <= remove.y + 1).toBe(true);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(note).toContainText('Latest decision');
+    const by = (await note.locator('strong').boundingBox())!;
+    const time = (await note.locator('time').boundingBox())!;
+    expect(time.x >= by.x + by.width + 4 || time.y >= by.y + by.height).toBe(true);
+  }
+  await dialog.getByText('Add a link', { exact: true }).click();
+  const input = dialog.getByLabel('URL or project path');
+  await input.fill('docs/results.md');
+  await dialog.getByRole('button', { name: 'Attach link' }).click();
+  await expect(dialog.getByRole('link', { name: 'docs/results.md' })).toBeVisible();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Write a note' }).click();
+  await expect(dialog.getByLabel('Add a note')).toBeFocused();
+});

@@ -12,33 +12,45 @@ dialog {
 .issue-dialog {
   width: min(1060px, calc(100vw - 48px));
 }
-.detail-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 25px;
-  margin-top: 12px;
+.issue-toolbar,
+.discussion-heading,
+.byline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.issue-toolbar,
+.discussion-heading {
+  justify-content: space-between;
+}
+.issue-toolbar {
+  margin: 12px 0 18px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.issue-actions label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.report,
+.discussion {
+  min-width: 0;
 }
 .discussion {
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: 24px;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+  padding-top: 16px;
 }
-.detail-grid h3:first-child {
-  margin-top: 0;
+.discussion-heading h3 {
+  margin: 0;
 }
-.detail-grid .line {
-  flex-wrap: wrap;
-  gap: 10px;
-}
-@media (max-width: 800px) {
-  .detail-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-  .discussion {
-    border-inline-start: 0;
-    border-top: 1px solid var(--line);
-    padding: 16px 0 0;
-  }
+.byline {
+  gap: 4px 12px;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
 }
 .issue-dialog form > button {
   justify-self: start;

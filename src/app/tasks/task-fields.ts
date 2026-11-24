@@ -9,9 +9,7 @@ import { Attachments } from './attachments';
   selector: 'lab-task-fields',
   imports: [FormsModule, Attachments],
   templateUrl: './task-fields.html',
-  styles: [
-    'details{margin:12px 0}summary{cursor:pointer;font-weight:650}details>div,details>form{margin-top:8px}.files{margin:10px 0}.links{display:grid;gap:5px}',
-  ],
+  styleUrl: './task-fields.css',
 })
 export class TaskFields {
   readonly store = inject(Store);

@@ -108,106 +108,123 @@
             >Open source record ↗</a
           >
         }
-        <div class="row">
-          <span class="pill">{{ t.type }}</span>
-          @if (t.area) {
-            <span class="pill">{{ t.area }}</span>
-          }
-          @if (t.priority) {
-            <span class="pill">P{{ t.priority }}</span>
-          }
-        </div>
-        <div class="detail-grid">
-          <section>
-            <h3>Description</h3>
-            <lab-source-content
-              class="body"
-              [text]="t.body || 'No description yet.'"
-              [base]="t.path || ''"
-            />
-            <div class="line">
-              <label
-                >Stage
-                <select
-                  aria-label="Stage"
-                  [ngModel]="t.status"
-                  (change)="changeStatus($event)"
-                  [disabled]="busy"
-                >
-                  <option value="auto">Follow source status</option>
-                  @for (s of store.board()?.meta?.statuses; track s) {
-                    <option [value]="s">{{ labels[s] }}</option>
-                  }
-                </select></label
-              >
-              <button
-                (click)="claim()"
-                [disabled]="busy || (!!t.worker && t.worker !== store.actor())"
-              >
-                {{
-                  t.worker
-                    ? t.worker === store.actor()
-                      ? 'Release claim'
-                      : 'Claimed by ' + t.worker
-                    : 'Claim issue'
-                }}
-              </button>
-            </div>
-            @if (t.fix) {
-              <h3>{{ t.fix.label }}</h3>
-              <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
+        <div class="issue-toolbar">
+          <div class="row">
+            <span class="pill">{{ t.type }}</span>
+            @if (t.area) {
+              <span class="pill">{{ t.area }}</span>
             }
-            @if (t.images?.length) {
+            @if (t.priority) {
+              <span class="pill">P{{ t.priority }}</span>
+            }
+          </div>
+          <div class="row issue-actions">
+            <label
+              >Stage
+              <select
+                aria-label="Stage"
+                [ngModel]="t.status"
+                (change)="changeStatus($event)"
+                [disabled]="busy"
+              >
+                <option value="auto">Follow source status</option>
+                @for (s of store.board()?.meta?.statuses; track s) {
+                  <option [value]="s">{{ labels[s] }}</option>
+                }
+              </select></label
+            >
+            <button
+              (click)="claim()"
+              [disabled]="busy || (!!t.worker && t.worker !== store.actor())"
+            >
+              {{
+                t.worker
+                  ? t.worker === store.actor()
+                    ? 'Release claim'
+                    : 'Claimed by ' + t.worker
+                  : 'Claim issue'
+              }}
+            </button>
+          </div>
+        </div>
+        <section class="report">
+          <h3>Description</h3>
+          <lab-source-content
+            class="body"
+            [text]="t.body || 'No description yet.'"
+            [base]="t.path || ''"
+          />
+          @if (t.fix) {
+            <h3>{{ t.fix.label }}</h3>
+            <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
+          }
+          @if (t.images?.length) {
+            <div class="shots">
+              @for (i of t.images; track i.file) {
+                <a [href]="'images/' + i.file" target="_blank" rel="noopener"
+                  ><img [src]="'images/' + i.file" alt="Issue attachment"
+                /></a>
+              }
+            </div>
+          }
+          <lab-task-fields [task]="t" />
+        </section>
+        <section class="discussion">
+          <div class="discussion-heading">
+            <h3>
+              Notes <span class="badge">{{ t.notes.length }}</span>
+            </h3>
+            @if (t.notes.length) {
+              <button type="button" (click)="noteInput.focus()">Write a note</button>
+            }
+          </div>
+          @for (n of recentNotes(); track n) {
+            <div class="note">
+              <header class="byline">
+                <strong>{{ n.by }}</strong
+                ><time [attr.datetime]="n.at">{{ n.at | date: 'medium' }}</time>
+              </header>
+              <p class="preserve">{{ n.text }}</p>
               <div class="shots">
-                @for (i of t.images; track i.file) {
-                  <a [href]="'images/' + i.file" target="_blank" rel="noopener"
-                    ><img [src]="'images/' + i.file" alt="Issue attachment"
+                @for (img of n.images; track img) {
+                  <a [href]="'images/' + img" target="_blank" rel="noopener"
+                    ><img [src]="'images/' + img" alt="Note attachment"
                   /></a>
                 }
               </div>
-            }
-            <lab-task-fields [task]="t" />
-            @if (t.thread?.length) {
-              <h3>GitHub comments</h3>
-              @for (comment of t.thread; track $index) {
-                <div class="note">
-                  <strong>{{ comment.author }}</strong>
-                  <time>{{ comment.at | date: 'medium' }}</time>
-                  <lab-source-content [text]="comment.body" />
-                </div>
-              }
-            }
-          </section>
-          <section class="discussion">
-            <h3>Notes</h3>
-            @for (n of t.notes; track $index) {
-              <div class="note">
-                <strong>{{ n.by }}</strong> <time>{{ n.at | date: 'medium' }}</time>
-                <p class="preserve">{{ n.text }}</p>
-                <div class="shots">
-                  @for (img of n.images; track img) {
-                    <a [href]="'images/' + img" target="_blank" rel="noopener"
-                      ><img [src]="'images/' + img" alt="Note attachment"
-                    /></a>
-                  }
-                </div>
-              </div>
-            } @empty {
-              <p class="muted">No notes yet.</p>
-            }
-            <form class="stack" (ngSubmit)="!noteFiles.pending() && submit(saveNote)">
-              <lab-attachments #noteFiles [(files)]="notePictures">
-                <label class="field"
-                  >Add a note<textarea name="note" [(ngModel)]="note" rows="4"></textarea></label
-              ></lab-attachments>
-              <button
-                [disabled]="busy || noteFiles.pending() || (!note.trim() && !notePictures.length)"
-              >
-                Save note
-              </button>
-            </form>
-          </section>
-        </div>
+            </div>
+          } @empty {
+            <p class="muted">No notes yet.</p>
+          }
+          <form class="stack" (ngSubmit)="!noteFiles.pending() && submit(saveNote)">
+            <lab-attachments #noteFiles [(files)]="notePictures">
+              <label class="field"
+                >Add a note<textarea
+                  #noteInput
+                  name="note"
+                  [(ngModel)]="note"
+                  rows="4"
+                ></textarea></label
+            ></lab-attachments>
+            <button
+              [disabled]="busy || noteFiles.pending() || (!note.trim() && !notePictures.length)"
+            >
+              Save note
+            </button>
+          </form>
+        </section>
+        @if (t.thread?.length) {
+          <h3>GitHub comments</h3>
+          @for (comment of t.thread; track $index) {
+            <div class="note">
+              <header class="byline">
+                <strong>{{ comment.author }}</strong
+                ><time [attr.datetime]="comment.at">{{ comment.at | date: 'medium' }}</time>
+              </header>
+              <lab-source-content [text]="comment.body" />
+            </div>
+          }
+        }
         <a class="classic" [href]="classicItem(t.id)"
           >Open in classic board <lab-icon name="arrow-up-right"
         /></a>
