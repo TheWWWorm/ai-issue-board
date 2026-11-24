@@ -90,6 +90,8 @@ test('board navigation, attachments, owner questions, and narrow layouts', async
   host,
 }) => {
   await page.goto(host);
+  await expect(page).toHaveTitle('AI Issue Board');
+  await expect(page.getByText('AI Issue Board', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Backlog' })).toBeVisible();
   if (process.env.BOARD_PREVIEW) await page.screenshot({ path: process.env.BOARD_PREVIEW });
   await page.getByRole('button', { name: 'List', exact: true }).click();

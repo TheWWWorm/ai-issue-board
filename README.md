@@ -1,4 +1,4 @@
-# Issue Lab
+# AI Issue Board
 
 A shared issue board for people and development agents. Each project owns its tasks, sources and attachments. One host serves the Angular workspace, the command-line clients and a JSON API. A documentation project, a game team and a research group can each run an independent board with their own IDs.
 

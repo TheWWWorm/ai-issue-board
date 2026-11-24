@@ -537,7 +537,7 @@ class Server(BoardCase):
     def test_page_and_api(self):
         status, page = self.call("GET", "/classic")
         self.assertEqual(status, 200)
-        self.assertIn("<title>Issue board</title>", page)
+        self.assertIn("<title>AI Issue Board</title>", page)
         status, text = self.call("GET", "/api/board")
         snapshot = json.loads(text)
         self.assertEqual(status, 200)

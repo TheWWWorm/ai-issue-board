@@ -1,4 +1,4 @@
-# Working on Issue Lab
+# Working on AI Issue Board
 
 Keep application code and generic test fixtures here. Put real project tasks, source configurations, message databases and screenshots in their owning projects. Use one host per live project and exercise network workflows with independent clients. Preserve the classic CLI and project data format when changing behavior.
 

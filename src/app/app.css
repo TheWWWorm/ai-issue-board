@@ -16,13 +16,15 @@ aside {
 .brand {
   display: flex;
   align-items: center;
-  gap: 11px;
-  font-size: 24px;
+  gap: 8px;
+  font-size: 20px;
+  line-height: 1.15;
   letter-spacing: -1.2px;
   font-weight: 750;
   padding: 0 10px 37px;
 }
 .logomark {
+  flex-shrink: 0;
   width: 34px;
   height: 36px;
   border-radius: 10px;
