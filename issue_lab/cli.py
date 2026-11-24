@@ -91,7 +91,8 @@ def main(argv=None, board: Board | None = None) -> int:
 
     cmd = sub.add_parser("note", help="add a dated note to an entry")
     cmd.add_argument("id")
-    cmd.add_argument("text")
+    cmd.add_argument("text", nargs="?", default="")
+    cmd.add_argument("--image", action="append", default=[], metavar="FILE")
     cmd.add_argument("--by", default=os.environ.get("BOARD_AUTHOR", "agent"))
 
     cmd = sub.add_parser("add", help="add an entry of the board's own")
@@ -246,13 +247,12 @@ def run(board: Board, args) -> int:
         for name in names:
             print(f"attached to {args.id}: {board.image_path(name)}")
     elif args.command == "note":
-        board.add_note(args.id, args.text, args.by)
+        board.add_note(args.id, args.text, args.by, [board.store_image_file(file) for file in args.image])
         print(f"noted on {args.id}")
     elif args.command == "add":
         images = [board.store_image_file(path) for path in args.image]  # all readable before the entry exists
-        item = board.add_manual(args.title, args.body, args.type, args.area, priority=args.priority, bundle=args.bundle)
-        if images:
-            item = board.add_images(item["id"], images, os.environ.get("BOARD_AUTHOR", "agent"))
+        item = board.add_manual(args.title, args.body, args.type, args.area, priority=args.priority, bundle=args.bundle,
+                                images=images, by=os.environ.get("BOARD_AUTHOR", "agent"))
         print(row_text(item))
         for image in item["images"]:
             print(f"image: {board.images_dir / image['file']}")

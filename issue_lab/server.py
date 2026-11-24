@@ -163,7 +163,8 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(rest) == 1:
                 body = self.payload()
                 item = board.add_manual(body.get("title", ""), body.get("body", ""), body.get("type", "task"),
-                                        body.get("area", ""), priority=body.get("priority"), bundle=body.get("bundle"))
+                                        body.get("area", ""), priority=body.get("priority"), bundle=body.get("bundle"),
+                                        images=body.get("images"), by=body.get("by", ""))
                 return board.light(item)
             ident = rest[1]
             if method == "GET" and len(rest) == 2:
@@ -182,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.full(board.remove_link(ident, int(rest[3])))
             if method == "POST" and rest[2:] == ["notes"]:
                 body = self.payload()
-                return self.full(board.add_note(ident, body.get("text", ""), body.get("by", "")))
+                return self.full(board.add_note(ident, body.get("text", ""), body.get("by", ""), body.get("images")))
             if method == "POST" and rest[2:] == ["images"]:
                 body = self.payload()
                 return self.full(board.add_images(ident, body.get("files", []), body.get("by", "")))

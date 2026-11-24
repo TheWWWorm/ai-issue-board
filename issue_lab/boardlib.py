@@ -771,18 +771,25 @@ class Board:
             raise BoardError(f"no stored image {name}")
         return self.images_dir / name
 
-    def _images(self, names) -> list[str]:
+    def validate_images(self, names) -> list[str]:
+        if names is not None and not isinstance(names, (list, tuple)):
+            raise BoardError("images must be a list")
         return list(dict.fromkeys(self.image_path(str(name)).name for name in names or ()))
 
+    @staticmethod
+    def _attach_images(decided, names, by):
+        if names:
+            images = decided.setdefault("images", [])
+            existing = {image["file"] for image in images}
+            images.extend({"file": name, "at": utc_now(), "by": by.strip()[:60] or "unnamed"}
+                          for name in names if name not in existing)
+
     def add_images(self, ident: str, names, by: str = "") -> dict:
-        names = self._images(names)
+        names = self.validate_images(names)
         if not names:
             raise BoardError("no image given")
         with self._edit() as overlay:
-            images = self._decided(overlay, ident).setdefault("images", [])
-            for name in names:
-                if not any(image["file"] == name for image in images):
-                    images.append({"file": name, "at": utc_now(), "by": by.strip()[:60] or "unnamed"})
+            self._attach_images(self._decided(overlay, ident), names, by)
         return self.item(ident)
 
     def remove_image(self, ident: str, index: int) -> dict:
@@ -799,12 +806,17 @@ class Board:
                 overlay["items"].pop(ident, None)
         return self.item(ident)
 
-    def add_note(self, ident: str, text: str, by: str = "") -> dict:
-        if not text.strip():
-            raise BoardError("a note needs text")
+    def add_note(self, ident: str, text: str, by: str = "", images=None) -> dict:
+        names = self.validate_images(images)
+        if not text.strip() and not names:
+            raise BoardError("a note needs text or a picture")
         with self._edit() as overlay:
-            self._decided(overlay, ident).setdefault("notes", []).append(
-                {"at": utc_now(), "by": by.strip()[:60] or "unnamed", "text": text.strip()})
+            decided = self._decided(overlay, ident)
+            note = {"at": utc_now(), "by": by.strip()[:60] or "unnamed", "text": text.strip()}
+            if names:
+                note["images"] = names
+                self._attach_images(decided, names, by)
+            decided.setdefault("notes", []).append(note)
         return self.item(ident)
 
     # -- questions to the owner ------------------------------------------------
@@ -861,7 +873,7 @@ class Board:
         links = [{"url": check_link(link.get("url", "")), "title": (link.get("title") or "").strip()[:200]}
                  for link in links]
         options = [option.strip()[:300] for option in options if option.strip()]
-        images = self._images(images)
+        images = self.validate_images(images)
         with self._edit() as overlay:
             used = [int(q["id"][2:]) for q in overlay["questions"] if re.fullmatch(r"Q-\d+", q["id"])]
             ident = f"Q-{max(used, default=0) + 1}"
@@ -884,7 +896,7 @@ class Board:
                        asks: bool = True) -> dict:
         """The owner's reply (from the page) answers it; the asker's follow-up returns it to the owner. A note
         (`asks=False`, agents only) reports progress or the outcome without asking anything."""
-        images = self._images(images)
+        images = self.validate_images(images)
         if not text.strip() and not images:
             raise BoardError("a reply needs text or an image")
         if role not in ("owner", "agent"):
@@ -992,6 +1004,7 @@ class Board:
             if fields.get("bundle") and fields["bundle"] not in {b["id"] for b in overlay["bundles"]}:
                 raise BoardError(f"no bundle {fields['bundle']}")
             decided = {k: fields[k] for k in ("priority", "bundle") if fields.get(k)}
+            self._attach_images(decided, self.validate_images(fields.get("images")), fields.get("by", ""))
             if decided:
                 overlay["items"][ident] = decided
         return self.item(ident)

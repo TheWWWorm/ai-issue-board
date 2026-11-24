@@ -1,6 +1,22 @@
 import { Component, computed, inject, input } from '@angular/core';
 import { Store } from './store';
 
+export function recordLink(url: string, base = ''): string {
+  if (/^https?:\/\//i.test(url)) return url;
+  if (/^(#|[a-z][\w+.-]*:)/i.test(url)) return '';
+  const [path, fragment] = url.split('#');
+  const parts = base.split('/').slice(0, -1);
+  for (const part of path.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  return (
+    'file?path=' +
+    encodeURIComponent(parts.join('/')) +
+    (fragment ? '#' + encodeURIComponent(fragment) : '')
+  );
+}
+
 @Component({
   selector: 'lab-references',
   template: `@for (part of parts(); track $index) {

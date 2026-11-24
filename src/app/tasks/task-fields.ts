@@ -1,4 +1,5 @@
 import { Component, inject, input } from '@angular/core';
+import { recordLink } from '../references';
 import { FormsModule } from '@angular/forms';
 import { Detail, Link } from '../models';
 import { Store } from '../store';
@@ -41,8 +42,6 @@ export class TaskFields {
     });
   }
   href(link: Link) {
-    if (/^https?:\/\//i.test(link.url)) return link.url;
-    const [path, hash] = link.url.split('#');
-    return 'file?path=' + encodeURIComponent(path) + (hash ? '#' + encodeURIComponent(hash) : '');
+    return recordLink(link.url);
   }
 }

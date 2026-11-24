@@ -279,3 +279,34 @@ time {
   background: light-dark(#fbebca, #493c27);
   color: light-dark(#84632d, #f0d7a0);
 }
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 28px;
+}
+.metric {
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--paper);
+  padding: 15px 18px;
+}
+.metric-top {
+  font-size: 13px;
+  color: light-dark(#556156, #c2cebf);
+  font-weight: 550;
+}
+.metric strong {
+  font-size: 33px;
+  font-weight: 640;
+  line-height: 1.1;
+  letter-spacing: -1.6px;
+}
+.tile {
+  width: 29px;
+  height: 29px;
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+}

@@ -26,6 +26,19 @@
   justify-content: start;
   margin-top: 6px;
 }
+.chat-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chat-pictures img {
+  max-width: 100%;
+  width: 200px;
+  height: 140px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
 .chat-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr);

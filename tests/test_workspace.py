@@ -62,6 +62,33 @@ class WorkspaceHost(unittest.TestCase):
             with urlopen(self.url + f"/p/{slug}/file?path=readme.md") as page:
                 self.assertIn(f"<span>{slug}</span>",page.read().decode())
 
+    def test_pictures_survive_retries_reload_and_project_switch(self):
+        first = "/p/cursed-lands/api/"
+        second = "/p/demiurges/api/"
+        file = self.board.store_image(b"\x89PNG\r\n\x1a\nexample")
+        self.call(first + "team/join", {"worker": "sam"})
+        self.assertEqual(self.call(first + "items", {"title": "Broken upload", "images": ["missing"]})[0], 400)
+        self.assertEqual(len(self.board.items()), 1)
+        status, item = self.call(first + "items", {"title": "Screenshot", "images": [file, file], "by": "sam"})
+        self.assertEqual((status, item["images_count"]), (200, 1))
+        path = first + "items/" + item["id"] + "/notes"
+        self.assertEqual(self.call(path, {"images": ["missing"]})[0], 400)
+        detail = self.call(path, {"images": [file], "by": "sam"})[1]
+        self.assertEqual([note["images"] for note in detail["notes"]], [[file]])
+        self.assertEqual([pic["file"] for pic in detail["images"]], [file])
+        for room, ref in (("team", file), ("workspace/team", "cursed-lands/" + file)):
+            body = {"worker": "sam", "images": [ref], "request_id": "shot"}
+            path = first + room + "/messages"
+            status, sent = self.call(path, body)
+            self.assertEqual((status, sent["images"]), (200, [ref]))
+            self.assertEqual(self.call(path, body)[1], sent)
+            self.assertEqual(self.call(path, {**body, "images": [], "text": "changed"})[0], 409)
+            self.assertEqual(self.call(path + "?before=100")[1], [sent])
+            self.assertEqual(self.call(first + room)[1]["messages"], [sent])
+        self.assertEqual(self.call(second + "workspace/team/messages")[1][0]["images"], ["cursed-lands/" + file])
+        self.assertEqual(self.call(second + "team/messages")[1], [])
+        self.assertEqual(self.call(second + "workspace/team/messages", {"worker": "sam", "images": ["demiurges/" + file]})[0], 400)
+
     def test_global_handoff_project_rooms_and_claims(self):
         first,second="/p/cursed-lands/api/","/p/demiurges/api/"
         self.call(first+"team/join",{"worker":"sam"})

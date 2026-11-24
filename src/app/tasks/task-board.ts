@@ -15,7 +15,13 @@ export class TaskBoard {
   readonly query = signal('');
   readonly owner = signal('');
   readonly area = signal('');
+  readonly source = signal('');
+  readonly type = signal('');
+  readonly bundle = signal('');
+  readonly sources = computed(() => [...new Set(this.store.items().map((t) => t.source))].sort());
   readonly priority = signal('');
+  readonly stages = lanes;
+  readonly stage = signal('');
   readonly filters = signal(false);
   readonly layout = signal('board');
   readonly limit = signal(36);
@@ -40,6 +46,10 @@ export class TaskBoard {
           .toLowerCase();
         return (
           words.every((w) => haystack.includes(w)) &&
+          (!this.stage() || t.status === this.stage()) &&
+          (!this.type() || this.type() === t.type) &&
+          (!this.source() || this.source() === t.source) &&
+          (!this.bundle() || this.bundle() === t.bundle) &&
           (!this.owner() || (t.worker || '-') === this.owner()) &&
           (!this.area() || t.area === this.area()) &&
           (!this.priority() || String(t.priority) === this.priority())
@@ -51,7 +61,9 @@ export class TaskBoard {
       );
   });
   readonly columns = computed(() =>
-    lanes.map((l) => ({ ...l, tasks: this.filtered().filter((t) => l.states.includes(t.status)) })),
+    lanes
+      .filter((l) => !this.stage() || l.state === this.stage())
+      .map((l) => ({ ...l, tasks: this.filtered().filter((t) => l.state === t.status) })),
   );
   readonly metrics = computed(() => {
     const tasks = this.store.items(),
@@ -59,7 +71,7 @@ export class TaskBoard {
     return [
       { title: 'Total issues', value: tasks.length, icon: 'layers-3', tone: 'moss' },
       {
-        title: 'In progress',
+        title: 'Active',
         value: tasks.filter((t) => t.status === 'active').length,
         icon: 'circle-play',
         tone: 'blue',

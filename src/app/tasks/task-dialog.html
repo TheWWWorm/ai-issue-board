@@ -1,4 +1,9 @@
-<dialog #panel aria-labelledby="dialog-title" (cancel)="store.close()">
+<dialog
+  #panel
+  [class.issue-dialog]="store.dialog() === 'new' || store.dialog() === 'detail'"
+  aria-labelledby="dialog-title"
+  (cancel)="store.close()"
+>
   <div class="line dialog-bar">
     <span class="eyebrow">{{
       store.dialog() === 'detail' ? store.selected()?.id : 'Workspace'
@@ -29,18 +34,21 @@
     }
     @case ('new') {
       <h2 id="dialog-title">New issue</h2>
-      <form class="stack" (ngSubmit)="submit(create)">
-        <label class="field"
-          >Title<input
-            name="title"
-            [(ngModel)]="title"
-            required
-            autofocus
-            placeholder="What needs to change?"
-        /></label>
-        <label class="field"
-          >Description<textarea rows="4" name="body" [(ngModel)]="body"></textarea>
-        </label>
+      <form class="stack" (ngSubmit)="!issueFiles.pending() && submit(create)">
+        <lab-attachments #issueFiles [(files)]="pictures"
+          ><div class="stack">
+            <label class="field"
+              >Title<input
+                name="title"
+                [(ngModel)]="title"
+                required
+                autofocus
+                placeholder="What needs to change?"
+            /></label>
+            <label class="field"
+              >Description<textarea rows="7" name="body" [(ngModel)]="body"></textarea>
+            </label></div
+        ></lab-attachments>
         <div class="pair">
           <label class="field"
             >Type<select name="type" [(ngModel)]="type">
@@ -61,7 +69,9 @@
         <label class="field"
           >Area<input name="area" [(ngModel)]="area" placeholder="e.g. Documentation"
         /></label>
-        <button class="primary" [disabled]="busy || !title.trim()">Create issue</button>
+        <button class="primary" [disabled]="busy || issueFiles.pending() || !title.trim()">
+          Create issue
+        </button>
       </form>
     }
     @case ('join') {
@@ -88,6 +98,16 @@
     @case ('detail') {
       @if (store.selected(); as t) {
         <h2 id="dialog-title">{{ t.title }}</h2>
+        @if (t.url) {
+          <a [href]="t.url" target="_blank" rel="noopener">Open issue on GitHub ↗</a>
+        } @else if (t.path) {
+          <a
+            [href]="recordLink(t.path) + (t.line ? '#L' + t.line : '')"
+            target="_blank"
+            rel="noopener"
+            >Open source record ↗</a
+          >
+        }
         <div class="row">
           <span class="pill">{{ t.type }}</span>
           @if (t.area) {
@@ -97,54 +117,97 @@
             <span class="pill">P{{ t.priority }}</span>
           }
         </div>
-        <p class="preserve body">{{ t.body || 'No description yet.' }}</p>
-        <div class="line">
-          <label
-            >Stage
-            <select [value]="t.status" (change)="changeStatus($event)" [disabled]="busy">
-              @for (s of store.board()?.meta?.statuses; track s) {
-                <option [value]="s">{{ labels[s] }}</option>
-              }
-            </select></label
-          >
-          <button (click)="claim()" [disabled]="busy || (!!t.worker && t.worker !== store.actor())">
-            {{
-              t.worker
-                ? t.worker === store.actor()
-                  ? 'Release claim'
-                  : 'Claimed by ' + t.worker
-                : 'Claim issue'
-            }}
-          </button>
-        </div>
-        @if (t.fix) {
-          <h3>{{ t.fix.label }}</h3>
-          <p class="preserve">{{ t.fix.body }}</p>
-        }
-        @if (t.images?.length) {
-          <div class="shots">
-            @for (i of t.images; track i.file) {
-              <a [href]="'images/' + i.file" target="_blank" rel="noopener"
-                ><img [src]="'images/' + i.file" alt="Issue attachment"
-              /></a>
+        <div class="detail-grid">
+          <section>
+            <h3>Description</h3>
+            <lab-source-content
+              class="body"
+              [text]="t.body || 'No description yet.'"
+              [base]="t.path || ''"
+            />
+            <div class="line">
+              <label
+                >Stage
+                <select
+                  aria-label="Stage"
+                  [ngModel]="t.status"
+                  (change)="changeStatus($event)"
+                  [disabled]="busy"
+                >
+                  <option value="auto">Follow source status</option>
+                  @for (s of store.board()?.meta?.statuses; track s) {
+                    <option [value]="s">{{ labels[s] }}</option>
+                  }
+                </select></label
+              >
+              <button
+                (click)="claim()"
+                [disabled]="busy || (!!t.worker && t.worker !== store.actor())"
+              >
+                {{
+                  t.worker
+                    ? t.worker === store.actor()
+                      ? 'Release claim'
+                      : 'Claimed by ' + t.worker
+                    : 'Claim issue'
+                }}
+              </button>
+            </div>
+            @if (t.fix) {
+              <h3>{{ t.fix.label }}</h3>
+              <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
             }
-          </div>
-        }
-        <lab-task-fields [task]="t" />
-        <h3>Notes</h3>
-        @for (n of t.notes; track $index) {
-          <div class="note">
-            <strong>{{ n.by }}</strong> <time>{{ n.at | date: 'medium' }}</time>
-            <p class="preserve">{{ n.text }}</p>
-          </div>
-        } @empty {
-          <p class="muted">No notes yet.</p>
-        }
-        <form class="stack" (ngSubmit)="submit(saveNote)">
-          <label class="field"
-            >Add a note<textarea name="note" [(ngModel)]="note" rows="2"></textarea></label
-          ><button [disabled]="busy || !note.trim()">Save note</button>
-        </form>
+            @if (t.images?.length) {
+              <div class="shots">
+                @for (i of t.images; track i.file) {
+                  <a [href]="'images/' + i.file" target="_blank" rel="noopener"
+                    ><img [src]="'images/' + i.file" alt="Issue attachment"
+                  /></a>
+                }
+              </div>
+            }
+            <lab-task-fields [task]="t" />
+            @if (t.thread?.length) {
+              <h3>GitHub comments</h3>
+              @for (comment of t.thread; track $index) {
+                <div class="note">
+                  <strong>{{ comment.author }}</strong>
+                  <time>{{ comment.at | date: 'medium' }}</time>
+                  <lab-source-content [text]="comment.body" />
+                </div>
+              }
+            }
+          </section>
+          <section class="discussion">
+            <h3>Notes</h3>
+            @for (n of t.notes; track $index) {
+              <div class="note">
+                <strong>{{ n.by }}</strong> <time>{{ n.at | date: 'medium' }}</time>
+                <p class="preserve">{{ n.text }}</p>
+                <div class="shots">
+                  @for (img of n.images; track img) {
+                    <a [href]="'images/' + img" target="_blank" rel="noopener"
+                      ><img [src]="'images/' + img" alt="Note attachment"
+                    /></a>
+                  }
+                </div>
+              </div>
+            } @empty {
+              <p class="muted">No notes yet.</p>
+            }
+            <form class="stack" (ngSubmit)="!noteFiles.pending() && submit(saveNote)">
+              <lab-attachments #noteFiles [(files)]="notePictures">
+                <label class="field"
+                  >Add a note<textarea name="note" [(ngModel)]="note" rows="4"></textarea></label
+              ></lab-attachments>
+              <button
+                [disabled]="busy || noteFiles.pending() || (!note.trim() && !notePictures.length)"
+              >
+                Save note
+              </button>
+            </form>
+          </section>
+        </div>
         <a class="classic" [href]="classicItem(t.id)"
           >Open in classic board <lab-icon name="arrow-up-right"
         /></a>

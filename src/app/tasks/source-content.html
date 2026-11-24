@@ -1,0 +1,29 @@
+@for (block of blocks(); track $index) {
+  @if (block.code) {
+    <pre>{{ block.code }}</pre>
+  }
+  @for (part of block.parts; track $index) {
+    @switch (part.kind) {
+      @case ('picture') {
+        <a [href]="part.href" target="_blank" rel="noopener noreferrer"
+          ><img [src]="part.href" [alt]="part.text" loading="lazy" referrerpolicy="no-referrer"
+        /></a>
+      }
+      @case ('link') {
+        <a [href]="part.href" target="_blank" rel="noopener noreferrer">{{ part.text }}</a>
+      }
+      @case ('bold') {
+        <strong>{{ part.text }}</strong>
+      }
+      @case ('italic') {
+        <em>{{ part.text }}</em>
+      }
+      @case ('code') {
+        <code>{{ part.text }}</code>
+      }
+      @default {
+        <lab-references [text]="part.text" />
+      }
+    }
+  }
+}

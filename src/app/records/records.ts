@@ -2,7 +2,7 @@ import { Component, computed, effect, inject, input, signal } from '@angular/cor
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Attachments } from '../tasks/attachments';
-import { References } from '../references';
+import { recordLink, References } from '../references';
 import { Store } from '../store';
 import { Icon } from '../icon';
 interface Event {
@@ -83,19 +83,14 @@ export class Records {
     effect(() => {
       this.view();
       this.creation = false;
+      this.pictures = [];
       this.title = '';
       this.context = '';
       this.related.set([]);
       this.search.set('');
     });
   }
-  evidenceUrl(url: string) {
-    if (/^https?:\/\//i.test(url)) return url;
-    const [path, fragment] = url.split('#');
-    return (
-      'file?path=' + encodeURIComponent(path) + (fragment ? '#' + encodeURIComponent(fragment) : '')
-    );
-  }
+  readonly evidenceUrl = recordLink;
   readonly states: Record<string, string> = {
     open: 'Needs answer',
     answered: 'Answered',

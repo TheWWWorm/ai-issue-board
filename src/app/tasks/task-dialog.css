@@ -1,12 +1,67 @@
 dialog {
-  width: min(510px, calc(100vw - 24px));
-  max-height: 87dvh;
+  width: min(680px, calc(100vw - 32px));
+  max-height: 94dvh;
+  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--paper);
   color: var(--ink);
   padding: 22px;
   box-shadow: 0 25px 90px #0d1d1c44;
+}
+.issue-dialog {
+  width: min(1060px, calc(100vw - 48px));
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 25px;
+  margin-top: 12px;
+}
+.discussion {
+  border-inline-start: 1px solid var(--line);
+  padding-inline-start: 24px;
+}
+.detail-grid h3:first-child {
+  margin-top: 0;
+}
+.detail-grid .line {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+@media (max-width: 800px) {
+  .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .discussion {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+    padding: 16px 0 0;
+  }
+}
+.issue-dialog form > button {
+  justify-self: start;
+}
+.issue-dialog textarea {
+  resize: vertical;
+}
+@media (max-width: 640px) {
+  dialog,
+  .issue-dialog {
+    width: 100%;
+    max-width: 100%;
+    max-height: 100dvh;
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .issue-dialog {
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .dialog-bar {
+    top: -16px;
+  }
 }
 dialog::backdrop {
   background: #13241b70;
@@ -42,9 +97,17 @@ h3 {
   margin-top: 16px;
   font-size: 13px;
 }
+.shots {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .shots img {
-  width: 90px;
-  height: 70px;
+  width: min(260px, 78vw);
+  height: 160px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 8px;
   object-fit: contain;
 }
 .error {

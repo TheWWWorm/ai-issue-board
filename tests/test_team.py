@@ -40,6 +40,19 @@ class SharedHost(unittest.TestCase):
             with err:
                 return err.code, json.load(err)
 
+    def test_existing_chat_is_migrated_without_losing_messages(self):
+        import sqlite3
+        path = self.board.root / "old.sqlite3"
+        with contextlib.closing(sqlite3.connect(path)) as db:
+            db.executescript("""
+                CREATE TABLE messages (id INTEGER PRIMARY KEY, author TEXT, recipient TEXT, item TEXT,
+                    text TEXT, at TEXT, request_id TEXT, UNIQUE(author, request_id));
+                INSERT INTO messages VALUES(1, 'alex', '', '', 'Earlier handoff', '2026-01-01', 'old');
+            """)
+        team = Team(self.board, path)
+        self.assertEqual(team.snapshot()["messages"][0]["images"], [])
+        self.assertEqual(Team(self.board, path).messages({})[0]["text"], "Earlier handoff")
+
     def test_two_workers_cannot_claim_the_same_issue(self):
         def claim(name):
             return self.call("team/claim", {"worker":name,"item":self.item})
@@ -110,6 +123,20 @@ class SharedHost(unittest.TestCase):
             code = main(["team","--url",self.url,"--worker","agent","send","Finished editing","--to","editor"])
         self.assertEqual(code,0)
         self.assertEqual(json.loads(stream.getvalue())["recipient"],"editor")
+
+    def test_agent_sends_picture_to_either_room_and_adds_image_note(self):
+        shot = self.board.root / "screen capture.png"
+        shot.write_bytes(b"\x89PNG\r\n\x1a\ncli-shot")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(main(["note", self.item, "--image", str(shot)], board=self.board), 0)
+        stored = self.board.item(self.item)["notes"][0]["images"][0]
+        for scope in ([], ["--workspace"]):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["team", "--url", self.url, "--worker", "agent", *scope, "send", "--image", str(shot)])
+            self.assertEqual(code, 0)
+            prefix = self.call("workspace")[1]["current"] + "/" if scope else ""
+            self.assertEqual(json.loads(out.getvalue())["images"], [prefix + stored])
 
     def test_invalid_create_never_leaves_a_partial_issue(self):
         self.assertEqual(self.call("items",{"title":"Invalid","bundle":"missing"})[0],400)

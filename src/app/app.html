@@ -118,5 +118,7 @@
   </div>
 </div>
 @if (store.dialog()) {
-  <lab-task-dialog />
+  @for (key of [store.dialog() === 'detail' ? store.selected()?.id : store.dialog()]; track key) {
+    <lab-task-dialog />
+  }
 }

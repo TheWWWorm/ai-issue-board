@@ -59,7 +59,11 @@ The [agent API guide](docs/agents.md) covers cursors, addressed messages, claim 
 
 ## Existing board workflows
 
-The Angular workspace includes board and list views, drag-and-drop stages, search, filters, manual issues, notes, evidence links, pictures, bundles and owner questions. Copy the address of an open issue to share it. **Classic board** opens the complete earlier interface on the same host, including source filters, duplicate bundling, source threads, bundle editing and the repository file viewer. Both interfaces use the same project and API.
+The board shows New, Active, Fixed in source, Passed in editor, Passed in package and Closed. Drag an issue into a stage, or use its Stage menu with a keyboard. Use the stage filter in either board or list view.
+
+Paste a screenshot directly into an issue description, note, question, reply or chat message, drop one or more images on the text field, or select **Attach pictures**. Drafts show removable thumbnails. Open a saved thumbnail to see the original. Screenshots in workspace chat are visible from every project.
+
+The Angular workspace includes board and list views, search, filters, manual issues, notes, evidence links, pictures, bundles and owner questions. Copy the address of an open issue to share it. **Classic board** opens the complete earlier interface on the same host, including duplicate bundling, bundle editing and the repository file viewer. Both interfaces use the same project and API.
 
 The original CLI commands are available under `python board.py --project PATH`, including `sync`, `list`, `show`, `set`, `note`, `link`, `image`, `similar`, `bundle`, `ask` and `question`. Use `--help` on a command for its options.
 

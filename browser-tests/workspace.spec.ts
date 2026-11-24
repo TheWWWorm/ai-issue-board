@@ -60,7 +60,7 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
     await page.reload();
     await page.getByRole('button', { name: 'Claim issue' }).click();
     await expect(page.getByRole('button', { name: 'Release claim' })).toBeVisible();
-    await page.getByLabel('Stage').selectOption('active');
+    await page.getByRole('combobox', { name: 'Stage', exact: true }).selectOption('active');
     await page.getByLabel('Add a note').fill('Ready for a second reader');
     await page.getByRole('button', { name: 'Save note' }).click();
     await expect(page.getByText('Ready for a second reader', { exact: true })).toBeVisible();
@@ -92,7 +92,7 @@ test('board navigation, attachments, owner questions, and narrow layouts', async
   await page.goto(host);
   await expect(page).toHaveTitle('AI Issue Board');
   await expect(page.getByText('AI Issue Board', { exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Backlog' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New', exact: true })).toBeVisible();
   if (process.env.BOARD_PREVIEW) await page.screenshot({ path: process.env.BOARD_PREVIEW });
   await page.getByRole('button', { name: 'List', exact: true }).click();
   await page.getByLabel('Search issues').fill('contrast');
@@ -110,7 +110,7 @@ test('board navigation, attachments, owner questions, and narrow layouts', async
     'base64',
   );
   await page
-    .locator('input[type=file]')
+    .locator('details:has(summary:text("Evidence and similar issues")) input[type=file]')
     .setInputFiles({ name: 'sample.png', mimeType: 'image/png', buffer: png });
   await expect(page.getByAltText('Issue attachment')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -211,4 +211,185 @@ test('dark appearance, question indicators, actual issue links and visible close
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await page.getByRole('combobox', { name: 'Show' }).selectOption('open');
   await expect(page.getByRole('link', { name: /DOC-1 Make the search field/ })).toBeVisible();
+});
+
+async function dropPicture(field: import('@playwright/test').Locator) {
+  await field.evaluate(async (el) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 3;
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], 'capture.png', { type: 'image/png' }));
+    for (const name of ['dragover', 'drop'])
+      el.dispatchEvent(
+        new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer: data }),
+      );
+  });
+}
+
+test('six distinct stages support moving cards and filtering issues', async ({ page, host }) => {
+  await page.goto(host);
+  const names = [
+    'New',
+    'Active',
+    'Fixed in source',
+    'Passed in editor',
+    'Passed in package',
+    'Closed',
+  ];
+  await expect(page.locator('.lane h2')).toHaveText(names);
+  const issue = page.locator('.card').filter({ hasText: 'DOC-7' });
+  const editor = page
+    .locator('.lane')
+    .filter({ has: page.getByRole('heading', { name: 'Passed in editor' }) });
+  await issue.dragTo(editor.locator('header'));
+  await expect(editor.locator('.card').filter({ hasText: 'DOC-7' })).toBeVisible();
+  await issue.click();
+  await expect(page.getByLabel('Stage', { exact: true })).toHaveValue('tested');
+  await page.getByLabel('Stage', { exact: true }).selectOption('verified');
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByLabel('Filter by stage').selectOption('verified');
+  await expect(page.locator('.lane h2')).toHaveText(['Passed in package']);
+  await expect(issue).toBeVisible();
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(1);
+  await expect(page.locator('tbody tr')).toContainText('Passed in package');
+  await page.getByRole('button', { name: 'Filters' }).click();
+  await page.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bug');
+  await expect(page.locator('tbody tr')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('tbody tr')).toHaveCount(8);
+});
+
+test('paste screenshots and text in the issue editor, drop into notes and keep evidence', async ({
+  page,
+  host,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto(host);
+  await page.getByRole('button', { name: 'New issue' }).click();
+  const dialog = page.getByRole('dialog');
+  expect((await dialog.boundingBox())!.width).toBeGreaterThan(900);
+  await page.getByLabel('Title', { exact: true }).fill('Screenshot from clipboard');
+  const body = page.getByLabel('Description', { exact: true });
+  await body.focus();
+  await page.evaluate(() => navigator.clipboard.writeText('Steps to reproduce'));
+  await body.press('ControlOrMeta+v');
+  await expect(body).toHaveValue('Steps to reproduce');
+  await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!)));
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+  });
+  await body.press('ControlOrMeta+v');
+  await expect(page.getByRole('img', { name: 'Attached picture 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove picture 1' }).click();
+  await expect(page.getByRole('img', { name: 'Attached picture 1' })).toHaveCount(0);
+  await body.press('ControlOrMeta+v');
+  await expect(page.getByRole('img', { name: 'Attached picture 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create issue' }).click();
+  await page.getByRole('button', { name: /Screenshot from clipboard/ }).click();
+  await expect(dialog.getByAltText('Issue attachment')).toBeVisible();
+  await dropPicture(page.getByLabel('Add a note'));
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(dialog.getByAltText('Note attachment')).toBeVisible();
+  await page.reload();
+  await expect(dialog.getByAltText('Issue attachment')).toHaveCount(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const box = (await dialog.boundingBox())!;
+  expect(box.width).toBe(390);
+  expect(box.height).toBeGreaterThan(800);
+  await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.getByRole('button', { name: 'Close dialog' })).toBeInViewport();
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('drop screenshots into questions, replies and both message rooms', async ({ page, host }) => {
+  await page.goto(host);
+  await page.getByRole('link', { name: /^Questions/ }).click();
+  await page.getByRole('button', { name: 'Ask a question' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Does this match the reference?');
+  await dropPicture(page.getByLabel('Context'));
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const question = page.locator('article').filter({ hasText: 'Does this match the reference?' });
+  await expect(question.getByAltText('Question attachment')).toBeVisible();
+  await dropPicture(question.getByLabel('Owner reply'));
+  await question.getByRole('button', { name: 'Send reply' }).click();
+  await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
+  await expect(question.getByAltText('Reply attachment')).toBeVisible();
+  await page.getByRole('button', { name: /join workspace.*choose/i }).click();
+  await page.getByLabel('Worker handle').fill('tester');
+  await page.getByRole('dialog').getByRole('button', { name: 'Join workspace' }).click();
+  await page.getByRole('link', { name: 'Messages', exact: true }).click();
+  const project = page.getByRole('button', { name: 'Project chat' });
+  await dropPicture(page.getByLabel('Message', { exact: true }));
+  await expect(page.getByAltText('Attached picture 1')).toBeVisible();
+  await project.click();
+  await expect(page.getByAltText('Attached picture 1')).toHaveCount(0);
+  await dropPicture(page.getByLabel('Message', { exact: true }));
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByAltText('Message attachment')).toBeVisible();
+  await page.getByRole('button', { name: 'Workspace chat' }).click();
+  await expect(page.getByAltText('Attached picture 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Send message' }).click();
+  await expect(page.getByAltText('Message attachment')).toBeVisible();
+  await page
+    .getByRole('combobox', { name: 'Project', exact: true })
+    .selectOption('release-engineering-demo');
+  await expect(page.getByAltText('Message attachment')).toBeVisible();
+  expect(
+    await page.getByAltText('Message attachment').evaluate(async (e) => {
+      await (e as HTMLImageElement).decode();
+      return (e as HTMLImageElement).naturalWidth;
+    }),
+  ).toBe(3);
+  await project.click();
+  await expect(page.getByAltText('Message attachment')).toHaveCount(0);
+});
+
+test('issue details show source discussion, references and screenshots', async ({ page, host }) => {
+  await page.route('**/api/items/DOC-3', async (route) => {
+    const response = await route.fetch();
+    const item = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...item,
+        url: 'https://github.com/example/docs/issues/3',
+        path: 'reports/record.md',
+        body: 'See **contrast** and [the record](../guide.md#L4), also DOC-1.',
+        thread: [
+          {
+            author: 'reviewer',
+            at: '2026-01-01',
+            body: '![Original screenshot](https://github.com/user-attachments/assets/example)',
+          },
+        ],
+      },
+    });
+  });
+  await page.route('https://github.com/user-attachments/assets/example', (route) =>
+    route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNg+M/AAAADAQEAyf6S7wAAAABJRU5ErkJggg==',
+        'base64',
+      ),
+    }),
+  );
+  await page.goto(host + '/?issue=DOC-3');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('link', { name: 'Open issue on GitHub' })).toHaveAttribute(
+    'href',
+    'https://github.com/example/docs/issues/3',
+  );
+  await expect(dialog.getByRole('link', { name: 'the record' })).toHaveAttribute(
+    'href',
+    'file?path=guide.md#L4',
+  );
+  await expect(dialog.locator('strong').filter({ hasText: 'contrast' })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'DOC-1' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'GitHub comments' })).toBeVisible();
+  await expect(dialog.getByRole('img', { name: 'Original screenshot' })).toBeVisible();
 });

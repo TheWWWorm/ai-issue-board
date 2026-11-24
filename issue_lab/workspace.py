@@ -113,6 +113,19 @@ class Workspace:
             message["mentions"] = list(dict.fromkeys(tag for tag in tags if tag in known))
         return result
 
+    def validate_images(self, names):
+        if not isinstance(names, list):
+            raise BoardError("images must be a list")
+        result = []
+        for ref in names:
+            if not isinstance(ref, str) or "/" not in ref:
+                raise BoardError("Workspace pictures use project-slug/filename")
+            project, name = ref.split("/", 1)
+            self.resolve(project)[0].image_path(name)
+            if ref not in result:
+                result.append(ref)
+        return result
+
     def item(self, qualified):
         project, sep, ident = qualified.partition("/")
         if not sep:

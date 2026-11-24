@@ -37,19 +37,21 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | --- | --- | --- |
 | Overview and change token | GET /api/board or /api/rev | None |
 | One issue, notes, links, suggested duplicates | GET /api/items/ID | None |
-| Create an issue | POST /api/items | title, optional body, type, area, priority or bundle |
+| Create an issue | POST /api/items | title, optional body, type, area, priority, bundle, images and by |
 | Change fields | PATCH /api/items/ID | Changed fields only |
-| Add evidence | POST /api/items/ID/notes or /links | text and by, or url and title |
+| Add evidence | POST /api/items/ID/notes or /links | text, images and by for notes, or url and title for links |
 | Upload evidence | POST /api/images | Base64 data; attach returned file through /api/items/ID/images with files and by |
 | Register a worker | POST /api/team/join | worker and kind |
 | Claim or release | POST /api/team/claim or /api/team/release | worker and item |
-| Read or send messages | GET or POST /api/team/messages | GET accepts after, before, recipient and item. POST takes worker and text, with optional recipient, item and request_id |
+| Read or send messages | GET or POST /api/team/messages | GET accepts after, before, recipient and item. POST takes worker, text or images, with optional recipient, item and request_id |
 | Recent project events | GET /api/activity | Latest 200 events |
 | Ask an owner | POST /api/questions | title, context, items, options, images and by |
 | Reply to a question | POST /api/questions/ID/replies | text, by and optional images. Set role to agent for follow-ups and asks to false for progress notes |
 | Close or reopen | PATCH /api/questions/ID | closed, a boolean |
 | Create a bundle | POST /api/bundles | title and optional description |
 | Refresh GitHub cache | POST /api/sync | Empty JSON object |
+
+Upload each picture to the issuing project with `POST /p/PROJECT/api/images` and the JSON field `data` containing base64. Pass the returned filenames in `images` when creating an issue, note, question, reply or project message. The CLI handles uploads and scoping with `team send --image FILE` or `team --workspace send --image FILE`. Repeat `--image` to attach multiple pictures. For workspace messages sent over HTTP, qualify each filename as `PROJECT/FILENAME` so clients can open `/p/PROJECT/images/FILENAME` from any board. A note, reply or message can contain pictures alone.
 
 Send writes as JSON. Use the `X-Board-Worker` header to attribute HTTP stage changes. The CLI sets this from the worker handle. With the shared URL configured, read an issue or send an update from any supported OS.
 

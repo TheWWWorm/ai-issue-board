@@ -20,9 +20,14 @@
   }
 </div>
 @if (creation) {
-  <form class="panel stack" (ngSubmit)="create()">
-    <label class="field">Title<input name="title" [(ngModel)]="title" required /></label
-    ><label class="field">Context<textarea name="context" [(ngModel)]="context"></textarea></label>
+  <form class="panel stack" (ngSubmit)="!questionFiles.pending() && create()">
+    <lab-attachments #questionFiles [enabled]="view() === 'questions'" [(files)]="pictures"
+      ><div class="stack">
+        <label class="field">Title<input name="title" [(ngModel)]="title" required /></label
+        ><label class="field"
+          >Context<textarea name="context" [(ngModel)]="context" rows="4"></textarea>
+        </label></div
+    ></lab-attachments>
     @if (view() === 'questions') {
       <label class="field"
         >Related issues<input
@@ -49,10 +54,10 @@
           }
         </div>
       }
-      <lab-attachments [files]="pictures" (uploaded)="pictures = pictures.concat($event)" />
     }
     <div class="row">
-      <button class="primary" [disabled]="busy || !title.trim()">Save</button
+      <button class="primary" [disabled]="busy || questionFiles.pending() || !title.trim()">
+        Save</button
       ><button type="button" (click)="creation = false">Cancel</button>
     </div>
   </form>
@@ -110,18 +115,30 @@
             </div>
           }
           @if (q.state !== 'closed') {
-            <form class="stack" (ngSubmit)="answer(q.id)">
-              <label class="field"
-                >Owner reply<input name="reply" [(ngModel)]="reply[q.id]" /></label
-              ><lab-attachments
+            <form class="stack" (ngSubmit)="!replyFiles.pending() && answer(q.id)">
+              <lab-attachments
+                #replyFiles
                 [files]="replyPictures[q.id] || []"
-                (uploaded)="replyPictures[q.id] = (replyPictures[q.id] || []).concat($event)"
-              />
+                (filesChange)="replyPictures[q.id] = $event"
+              >
+                <label class="field"
+                  >Owner reply<textarea
+                    rows="3"
+                    name="reply"
+                    [(ngModel)]="reply[q.id]"
+                  ></textarea></label
+              ></lab-attachments>
               <div class="row">
                 @for (option of q.options; track $index) {
                   <button type="button" (click)="reply[q.id] = option">{{ option }}</button>
                 }
-                <button [disabled]="busy || (!reply[q.id]?.trim() && !replyPictures[q.id]?.length)">
+                <button
+                  [disabled]="
+                    busy ||
+                    replyFiles.pending() ||
+                    (!reply[q.id]?.trim() && !replyPictures[q.id]?.length)
+                  "
+                >
                   Send reply
                 </button>
               </div>

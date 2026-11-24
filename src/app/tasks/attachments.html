@@ -1,29 +1,35 @@
-<div
-  class="drop"
-  tabindex="0"
-  (dragover)="$event.preventDefault()"
-  (drop)="drop($event)"
-  (paste)="paste($event)"
->
-  <label
-    >Attach pictures · choose, paste or drop<input
-      type="file"
-      multiple
-      accept="image/png,image/jpeg,image/webp,image/gif"
-      #picker
-      (change)="pick(picker)"
-      [disabled]="uploading()"
-  /></label>
-  @if (uploading()) {
-    <span role="status">Uploading…</span>
-  }
-  @if (files().length) {
-    <div class="thumbs">
-      @for (f of files(); track f) {
-        <a [href]="'images/' + f" target="_blank" rel="noopener"
-          ><img [src]="'images/' + f" alt="Attached picture"
+<ng-content />
+@if (enabled()) {
+  <div class="tools">
+    <label class="choose"
+      >Attach pictures<input
+        type="file"
+        multiple
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        #picker
+        (change)="pick(picker)"
+    /></label>
+    <span class="hint">Paste or drop pictures here</span>
+    @if (pending()) {
+      <span role="status">Uploading…</span>
+    }
+  </div>
+}
+@if (files().length) {
+  <div class="thumbs" aria-label="Pictures to send">
+    @for (file of files(); track file; let index = $index) {
+      <figure>
+        <a [href]="'images/' + file" target="_blank" rel="noopener"
+          ><img [src]="'images/' + file" [alt]="'Attached picture ' + (index + 1)"
         /></a>
-      }
-    </div>
-  }
-</div>
+        <button
+          type="button"
+          (click)="remove(file)"
+          [attr.aria-label]="'Remove picture ' + (index + 1)"
+        >
+          ×
+        </button>
+      </figure>
+    }
+  </div>
+}

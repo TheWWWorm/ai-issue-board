@@ -34,6 +34,12 @@
       </button>
     </div>
     <div class="right">
+      <select aria-label="Filter by stage" [ngModel]="stage()" (ngModelChange)="stage.set($event)">
+        <option value="">All stages</option>
+        @for (s of stages; track s.state) {
+          <option [value]="s.state">{{ s.name }}</option>
+        }
+      </select>
       <label class="search"
         ><lab-icon name="search" /><input
           aria-label="Search issues"
@@ -43,7 +49,7 @@
       /></label>
       <button [attr.aria-expanded]="filters()" (click)="filters.set(!filters())">
         <lab-icon name="sliders-horizontal" />Filters
-        @if (owner() || area() || priority()) {
+        @if (owner() || area() || priority() || source() || type() || bundle()) {
           •
         }
       </button>
@@ -51,6 +57,33 @@
   </div>
   @if (filters()) {
     <div class="filterbar">
+      <label
+        >Source
+        <select [ngModel]="source()" (ngModelChange)="source.set($event)">
+          <option value="">All sources</option>
+          @for (s of sources(); track s) {
+            <option [value]="s">{{ s }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Type
+        <select [ngModel]="type()" (ngModelChange)="type.set($event)">
+          <option value="">All types</option>
+          @for (kind of store.board()?.meta?.types; track kind) {
+            <option>{{ kind }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Bundle
+        <select [ngModel]="bundle()" (ngModelChange)="bundle.set($event)">
+          <option value="">All bundles</option>
+          @for (b of store.board()?.bundles; track b.id) {
+            <option [value]="b.id">{{ b.title }}</option>
+          }
+        </select></label
+      >
       <label
         >Worker
         <select [ngModel]="owner()" (ngModelChange)="owner.set($event)">
@@ -79,19 +112,27 @@
           }
         </select></label
       >
-      <button class="quiet" (click)="owner.set(''); area.set(''); priority.set(''); query.set('')">
+      <button
+        class="quiet"
+        (click)="
+          owner.set('');
+          area.set('');
+          priority.set('');
+          stage.set('');
+          type.set('');
+          source.set('');
+          bundle.set('');
+          query.set('')
+        "
+      >
         Clear filters
       </button>
     </div>
   }
   @if (layout() === 'board') {
-    <div class="lanes">
+    <div class="lanes" [class.single]="stage()">
       @for (c of columns(); track c.name) {
-        <section
-          class="lane"
-          (dragover)="$event.preventDefault()"
-          (drop)="drop($event, c.states[0])"
-        >
+        <section class="lane" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
           <header>
             <span [class]="'dot ' + c.color"></span>
             <h2>{{ c.name }}</h2>
@@ -133,8 +174,11 @@
                   <span class="note-count"
                     ><lab-icon name="message-square" />{{ t.notes_count }}</span
                   >
-                } @else if (c.color === 'amber') {
-                  <span>{{ labels[t.status] }}</span>
+                }
+                @if (t.images_count) {
+                  <span class="note-count" [attr.aria-label]="t.images_count + ' pictures'"
+                    ><lab-icon name="image" />{{ t.images_count }}</span
+                  >
                 }
               </span>
             </button>

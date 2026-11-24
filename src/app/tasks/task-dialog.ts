@@ -1,6 +1,9 @@
 import { AfterViewInit, Component, ElementRef, inject, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Attachments } from './attachments';
+import { recordLink } from '../references';
+import { SourceContent } from './source-content';
 import { TaskFields } from './task-fields';
 import { Store } from '../store';
 import { Icon } from '../icon';
@@ -8,13 +11,14 @@ import { classicItem, labels } from '../models';
 
 @Component({
   selector: 'lab-task-dialog',
-  imports: [FormsModule, Icon, DatePipe, TaskFields],
+  imports: [FormsModule, Icon, DatePipe, TaskFields, Attachments, SourceContent],
   templateUrl: './task-dialog.html',
   styleUrl: './task-dialog.css',
 })
 export class TaskDialog implements AfterViewInit {
   readonly store = inject(Store);
   readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
+  readonly recordLink = recordLink;
   readonly classicItem = classicItem;
   readonly labels = labels;
   projectName = '';
@@ -36,6 +40,8 @@ export class TaskDialog implements AfterViewInit {
   type = 'task';
   priority = '';
   note = '';
+  pictures: string[] = [];
+  notePictures: string[] = [];
   name = this.store.actor();
   kind = 'human';
   busy = false;
@@ -62,6 +68,8 @@ export class TaskDialog implements AfterViewInit {
       await this.store.change('POST', 'items', {
         title: this.title,
         body: this.body,
+        images: this.pictures,
+        by: this.store.actor() || 'human',
         area: this.area,
         type: this.type,
         priority: this.priority ? Number(this.priority) : null,
@@ -76,10 +84,13 @@ export class TaskDialog implements AfterViewInit {
       t &&
       (await this.store.change('POST', 'items/' + t.id + '/notes', {
         text: this.note,
+        images: this.notePictures,
         by: this.store.actor() || 'human',
       }))
-    )
+    ) {
       this.note = '';
+      this.notePictures = [];
+    }
   };
   async claim() {
     const t = this.store.selected();
@@ -100,8 +111,8 @@ export class TaskDialog implements AfterViewInit {
       task = this.store.selected();
     if (task)
       void this.submit(async () => {
-        if (!(await this.store.change('PATCH', 'items/' + task.id, { status: input.value })))
-          input.value = task.status;
+        const saved = await this.store.change('PATCH', 'items/' + task.id, { status: input.value });
+        input.value = (saved && this.store.selected()?.status) || task.status;
       });
   }
 }

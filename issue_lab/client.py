@@ -1,11 +1,14 @@
 """Network commands for development workers using the shared host."""
+import base64
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
 
-from .boardlib import BoardError
+from pathlib import Path
+
+from .boardlib import BoardError, MAX_IMAGE
 
 
 def team_args(sub):
@@ -20,7 +23,8 @@ def team_args(sub):
     for action in ("claim", "release"):
         actions.add_parser(action).add_argument("item")
     send = actions.add_parser("send")
-    send.add_argument("text")
+    send.add_argument("text", nargs="?", default="")
+    send.add_argument("--image", action="append", default=[], metavar="FILE", help="attach a picture; repeat for more")
     send.add_argument("--to", dest="recipient", default="")
     send.add_argument("--item", default="")
     send.add_argument("--request-id", help="reuse this key when retrying the same message")
@@ -56,14 +60,28 @@ def run_team(args):
         method = "POST"
         path += "/" + ("messages" if args.action == "send" else args.action)
         body = {k: getattr(args, k) for k in ("kind", "worker", "item", "recipient", "text", "request_id") if hasattr(args, k)}
+    if args.action == "send" and args.image:
+        prefix = (request_json(args, "GET", "/api/workspace")["current"] + "/") if args.workspace else ""
+        body["images"] = []
+        for filename in args.image:
+            file = Path(filename)
+            if not file.is_file() or file.stat().st_size > MAX_IMAGE:
+                raise BoardError(f"Choose a picture of up to 15 MB: {filename}")
+            data = base64.b64encode(file.read_bytes()).decode("ascii")
+            uploaded = request_json(args, "POST", "/api/images", {"data": data})
+            body["images"].append(prefix + uploaded["file"])
+    print(json.dumps(request_json(args, method, path, body), ensure_ascii=False))
+    return 0
+
+
+def request_json(args, method, path, body=None):
     request = urllib.request.Request(args.url.rstrip("/") + path, method=method,
                                      data=json.dumps(body).encode() if body is not None else None,
                                      headers={"Content-Type": "application/json", "X-Board-Worker": args.worker or "agent"})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            print(json.dumps(json.load(response), ensure_ascii=False))
+            return json.load(response)
     except urllib.error.HTTPError as error:
         raise BoardError(f"HTTP {error.code}: {error.read().decode(errors='replace')}") from error
     except OSError as error:
         raise BoardError(f"Cannot reach board host: {error}") from error
-    return 0

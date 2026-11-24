@@ -15,6 +15,7 @@ export interface Task {
   updated: string;
 }
 export interface Note {
+  images?: string[];
   by: string;
   at: string;
   text: string;
@@ -25,12 +26,16 @@ export interface Link {
 }
 export interface Detail extends Task {
   body: string;
+  url?: string;
+  path?: string;
+  line?: number;
+  thread?: { author: string; at: string; body: string }[];
   notes: Note[];
   images: { file: string }[];
   links: Link[];
   auto_links: Link[];
   similar: { id: string; score: number }[];
-  fix?: { body: string; label: string };
+  fix?: { body: string; label: string; path?: string };
 }
 export interface Question {
   id: string;
@@ -76,6 +81,7 @@ export interface Worker {
   seen: string;
 }
 export interface Message {
+  images: string[];
   id: number;
   author: string;
   recipient: string;
@@ -88,17 +94,14 @@ export interface Team {
   messages: Message[];
 }
 export const lanes = [
-  { name: 'Backlog', states: ['new'], color: 'gray' },
-  { name: 'In progress', states: ['active'], color: 'blue' },
-  { name: 'In review', states: ['fixed', 'tested', 'verified'], color: 'amber' },
-  { name: 'Done', states: ['closed'], color: 'green' },
+  { state: 'new', name: 'New', color: 'gray' },
+  { state: 'active', name: 'Active', color: 'blue' },
+  { state: 'fixed', name: 'Fixed in source', color: 'amber' },
+  { state: 'tested', name: 'Passed in editor', color: 'violet' },
+  { state: 'verified', name: 'Passed in package', color: 'teal' },
+  { state: 'closed', name: 'Closed', color: 'green' },
 ];
-export const labels: Record<string, string> = {
-  new: 'New',
-  active: 'Active',
-  fixed: 'Fixed',
-  tested: 'Tested',
-  verified: 'Verified',
-  closed: 'Closed',
-};
+export const labels: Record<string, string> = Object.fromEntries(
+  lanes.map((l) => [l.state, l.name]),
+);
 export const classicItem = (id: string) => 'classic#board?item=' + encodeURIComponent(id);

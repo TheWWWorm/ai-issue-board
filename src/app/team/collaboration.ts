@@ -4,11 +4,12 @@ import { DatePipe } from '@angular/common';
 import { Message } from '../models';
 import { References } from '../references';
 import { Store } from '../store';
+import { Attachments } from '../tasks/attachments';
 import { Icon } from '../icon';
 
 @Component({
   selector: 'lab-collaboration',
-  imports: [FormsModule, DatePipe, Icon, References],
+  imports: [FormsModule, DatePipe, Icon, References, Attachments],
   templateUrl: './collaboration.html',
   styleUrl: './collaboration.css',
 })
@@ -16,16 +17,26 @@ export class Collaboration {
   readonly store = inject(Store);
   readonly view = input.required<string>();
   readonly global = signal(new URLSearchParams(location.search).get('room') !== 'project');
-  private drafts = new Map<boolean, { text: string; recipient: string; item: string }>();
+  private drafts = new Map<
+    boolean,
+    { text: string; recipient: string; item: string; pictures: string[] }
+  >();
+  pictures: string[] = [];
   readonly source = computed(() => (this.global() ? this.store.globalTeam() : this.store.team()));
   private channel() {
     return this.global() ? 'workspace/team' : 'team';
   }
   switchChannel(global: boolean) {
     if (this.busy || global === this.global()) return;
-    this.drafts.set(this.global(), { text: this.text, recipient: this.recipient, item: this.item });
+    this.drafts.set(this.global(), {
+      text: this.text,
+      recipient: this.recipient,
+      item: this.item,
+      pictures: this.pictures,
+    });
     const draft = this.drafts.get(global);
     this.text = draft?.text || '';
+    this.pictures = draft?.pictures || [];
     this.recipient = draft?.recipient || '';
     this.item = draft?.item || '';
     const url = new URL(location.href);
@@ -38,6 +49,11 @@ export class Collaboration {
   }
   mention(slug: string) {
     if (slug) this.text += (this.text && !this.text.endsWith(' ') ? ' ' : '') + '@' + slug + ' ';
+  }
+  imageLink(ref: string) {
+    if (!this.global()) return 'images/' + ref;
+    const [slug, file] = ref.split('/');
+    return '/p/' + encodeURIComponent(slug) + '/images/' + encodeURIComponent(file);
   }
   issueLink(item: string) {
     const [slug, id] = this.global() ? item.split('/') : [this.store.directory().current, item];
@@ -77,12 +93,15 @@ export class Collaboration {
   busy = false;
   private retry: { signature: string; id: string } | null = null;
   async send() {
-    if (this.busy || !this.text.trim()) return;
+    if (this.busy || (!this.text.trim() && !this.pictures.length)) return;
     this.busy = true;
     try {
       const body = {
         worker: this.store.actor(),
         text: this.text,
+        images: this.global()
+          ? this.pictures.map((file) => this.store.directory().current + '/' + file)
+          : this.pictures,
         recipient: this.recipient,
         item:
           this.item.trim() && this.global()
@@ -90,7 +109,13 @@ export class Collaboration {
             : this.item.trim(),
       };
       const signature = this.channel() + JSON.stringify(body);
-      if (this.retry?.signature !== signature) this.retry = { signature, id: crypto.randomUUID() };
+      if (this.retry?.signature !== signature)
+        this.retry = {
+          signature,
+          id: Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
+            n.toString(16).padStart(8, '0'),
+          ).join(''),
+        };
       if (
         await this.store.change('POST', this.channel() + '/messages', {
           ...body,
@@ -98,6 +123,7 @@ export class Collaboration {
         })
       ) {
         this.text = '';
+        this.pictures = [];
         this.retry = null;
       }
     } finally {

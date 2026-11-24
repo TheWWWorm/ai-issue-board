@@ -45,8 +45,20 @@
   </div>
 } @else {
   <div class="row channel" aria-label="Message scope">
-    <button [attr.aria-pressed]="global()" (click)="switchChannel(true)">Workspace chat</button>
-    <button [attr.aria-pressed]="!global()" (click)="switchChannel(false)">Project chat</button>
+    <button
+      [attr.aria-pressed]="global()"
+      [disabled]="busy || chatFiles.pending()"
+      (click)="switchChannel(true)"
+    >
+      Workspace chat
+    </button>
+    <button
+      [attr.aria-pressed]="!global()"
+      [disabled]="busy || chatFiles.pending()"
+      (click)="switchChannel(false)"
+    >
+      Project chat
+    </button>
   </div>
   <div class="chat-layout">
     <section class="stack">
@@ -67,6 +79,13 @@
           <p class="preserve message">
             <lab-references [text]="m.text" [projectsOnly]="global()" />
           </p>
+          <div class="chat-pictures">
+            @for (image of m.images; track image) {
+              <a [href]="imageLink(image)" target="_blank" rel="noopener"
+                ><img [src]="imageLink(image)" alt="Message attachment"
+              /></a>
+            }
+          </div>
           <div class="row">
             @if (m.recipient) {
               <span class="pill">To {{ m.recipient }}</span>
@@ -83,7 +102,7 @@
         <button (click)="earlier()">Load earlier messages</button>
       }
     </section>
-    <form class="panel stack compose" (ngSubmit)="send()">
+    <form class="panel stack compose" (ngSubmit)="!chatFiles.pending() && send()">
       <h2>Post a message</h2>
       <label class="field"
         >Recipient<select name="recipient" [(ngModel)]="recipient">
@@ -109,16 +128,20 @@
           [placeholder]="
             'Issue ID in ' + (store.board()?.meta?.project || 'this project')
           " /></label
-      ><label class="field"
-        >Message<textarea
-          name="message"
-          [(ngModel)]="text"
-          rows="4"
-          maxlength="10000"
-        ></textarea></label
+      ><lab-attachments #chatFiles [(files)]="pictures"
+        ><label class="field"
+          >Message<textarea
+            name="message"
+            [(ngModel)]="text"
+            rows="4"
+            maxlength="10000"
+          ></textarea></label></lab-attachments
       ><small>{{ global() ? 'Visible across the workspace.' : 'Visible in this project.' }}</small>
       @if (store.joined()) {
-        <button class="primary" [disabled]="busy || !text.trim()">
+        <button
+          class="primary"
+          [disabled]="busy || chatFiles.pending() || (!text.trim() && !pictures.length)"
+        >
           <lab-icon name="send" />Send message
         </button>
       } @else {
