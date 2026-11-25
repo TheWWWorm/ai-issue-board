@@ -278,7 +278,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await page.goto(host);
   await page.getByRole('button', { name: 'New issue' }).click();
   const dialog = page.locator('lab-task-dialog').getByRole('region');
-  expect((await dialog.boundingBox())!.width).toBeGreaterThan(640);
+  expect((await dialog.boundingBox())!.width).toBe(640);
   await page.getByLabel('Title', { exact: true }).fill('Screenshot from clipboard');
   const body = page.getByLabel('Description', { exact: true });
   await body.focus();
@@ -306,7 +306,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await expect(dialog.getByAltText('Issue attachment')).toHaveCount(2);
   await page.setViewportSize({ width: 390, height: 844 });
   const box = (await dialog.boundingBox())!;
-  expect(box.width).toBeCloseTo(390);
+  expect(box.width).toBeCloseTo(346);
   expect(box.height).toBeCloseTo(844 - box.y);
   await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(page.getByRole('button', { name: 'Close panel' })).toBeInViewport();
@@ -469,8 +469,7 @@ test('right drawer allows one-click issue switching, board controls and keyboard
   const view = page.viewportSize()!;
   const rect = (await dialog.boundingBox())!;
   expect(rect.x + rect.width).toBeCloseTo(view.width);
-  const header = (await page.locator('.topbar').boundingBox())!;
-  expect(rect.y).toBeCloseTo(header.y + header.height);
+  expect(rect.y).toBe(0);
   expect(rect.y + rect.height).toBeCloseTo(view.height);
   await page.mouse.move(rect.x + 12, rect.height / 2);
   await page.mouse.down();
@@ -483,9 +482,12 @@ test('right drawer allows one-click issue switching, board controls and keyboard
   ).toBeVisible();
   await expect(page).toHaveURL(/issue=DOC-3/);
   const search = page.getByRole('textbox', { name: 'Search issues' });
-  await search.click();
-  await expect(search).toBeFocused();
+  const list = page.getByRole('button', { name: 'List', exact: true });
+  await list.click();
+  await expect(list).toBeFocused();
   await expect(dialog).toHaveCount(0);
+  await expect(page.locator('tbody tr').first()).toBeVisible();
+  await page.getByRole('button', { name: 'Board', exact: true }).click();
   await search.fill('DOC-1');
   await first.click();
   await expect(dialog).toBeVisible();
@@ -501,9 +503,9 @@ test('right drawer allows one-click issue switching, board controls and keyboard
   await page.getByRole('button', { name: 'New issue' }).click();
   await expect(dialog).toBeVisible();
   const phone = (await dialog.boundingBox())!;
-  expect(phone.x).toBe(0);
+  expect(phone.x).toBe(44);
   expect(phone.x + phone.width).toBeCloseTo(390);
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.mouse.click(10, 420);
   await expect(dialog).toHaveCount(0);
 });
 test('classic and Angular boards share their light and dark colors', async ({
@@ -533,31 +535,45 @@ test('classic and Angular boards share their light and dark colors', async ({
     }
   }
 });
-test('issue content never covers the board or workspace header', async ({ page, host }) => {
+test('opening an issue floats over the board without moving or resizing its content', async ({
+  page,
+  host,
+}) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.goto(host + '/?issue=DOC-3');
-  const panel = page.getByRole('region', { name: 'Group related articles by topic' });
-  await expect(panel).toBeVisible();
-  for (const width of [1440, 1159, 1024, 900, 820, 720, 390, 320]) {
+  await page.goto(host);
+  const card = page.getByRole('button', { name: /DOC-1.*Make the search/ });
+  const panel = page.locator('lab-task-dialog').getByRole('region');
+  const board = page.locator('.board-pane');
+  const measure = () =>
+    board.evaluate((el) => {
+      const rect = (node: Element) => node.getBoundingClientRect().toJSON();
+      return [
+        rect(el),
+        rect(el.querySelector('.lane')!),
+        rect(el.querySelector('.card')!),
+        el.scrollTop,
+      ];
+    });
+  for (const width of [1440, 1159, 1024, 820, 720, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
-    const right = (await panel.boundingBox())!;
-    const header = (await page.locator('.topbar').boundingBox())!;
-    expect(right.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
-    expect(right.x + right.width).toBeCloseTo(width);
-    const board = page.locator('lab-task-board');
-    const split = header.width > 760;
-    if (split) {
-      await expect(board).toBeVisible();
-      const left = (await board.locator('.page-title').boundingBox())!;
-      expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
-    } else {
-      await expect(board).toBeHidden();
-      expect(right.width).toBeGreaterThanOrEqual(width - header.x - 1);
-    }
+    await card.scrollIntoViewIfNeeded();
+    const before = await measure();
+    await card.click();
+    await expect(panel).toBeVisible();
+    expect(await measure()).toEqual(before);
+    const drawer = (await panel.boundingBox())!;
+    expect(drawer.x + drawer.width).toBeCloseTo(width);
+    expect(drawer.y).toBe(0);
+    expect(drawer.x).toBeGreaterThanOrEqual(44);
+    expect(drawer.height).toBe(844);
+    expect(
+      await panel.evaluate((el) => el.contains(document.elementFromPoint(innerWidth - 12, 200))),
+    ).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
+    await panel.getByRole('button', { name: /Close/ }).click();
+    await expect(panel).toHaveCount(0);
+    expect(await measure()).toEqual(before);
   }
-  await panel.getByRole('button', { name: /Close/ }).click();
-  await expect(page.getByRole('heading', { name: 'Issue board' })).toBeVisible();
 });

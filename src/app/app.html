@@ -1,7 +1,7 @@
 <a class="skip" href="#main-content" (click)="$event.preventDefault(); main.focus()"
   >Skip to workspace</a
 >
-<div class="shell" [class.with-drawer]="store.dialog()">
+<div class="shell">
   <aside [class.mobile-open]="mobileNav()">
     <div class="brand">
       <span class="logomark"><lab-icon name="flask-conical" /></span>AI Issue Board
@@ -116,14 +116,11 @@
           }
         }
       </div>
-      @if (store.dialog()) {
-        @for (
-          key of [store.dialog() === 'detail' ? store.selected()?.id : store.dialog()];
-          track key
-        ) {
-          <lab-task-dialog />
-        }
-      }
     </main>
   </div>
 </div>
+@if (store.dialog()) {
+  @for (key of [store.dialog() === 'detail' ? store.selected()?.id : store.dialog()]; track key) {
+    <lab-task-dialog />
+  }
+}

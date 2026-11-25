@@ -150,12 +150,6 @@ main {
   margin-inline: auto;
   container: board / inline-size;
 }
-.with-drawer main {
-  grid-template-columns: minmax(0, 1fr) min(54%, 1060px);
-}
-.with-drawer .board-pane {
-  padding-inline: 16px;
-}
 @container workspace (max-width: 760px) {
   .project-choice > span,
   .theme-control > span {
@@ -163,13 +157,6 @@ main {
   }
   .project-choice select {
     max-width: 100%;
-  }
-
-  .with-drawer main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .with-drawer .board-pane {
-    display: none;
   }
 }
 .mobile-toggle {
