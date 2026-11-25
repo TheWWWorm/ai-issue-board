@@ -18,7 +18,7 @@
         } @else {
           <span>{{ m.title }}</span>
         }
-        <span [class]="'tile ' + m.tone"><lab-icon [name]="m.icon" /></span>
+        <span class="tile"><lab-icon [name]="m.icon" /></span>
       </div>
       <strong>{{ m.value }}</strong>
     </div>
@@ -134,7 +134,7 @@
       @for (c of columns(); track c.name) {
         <section class="lane" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
           <header>
-            <span [class]="'dot ' + c.color"></span>
+            <span [class]="'dot ' + c.state"></span>
             <h2>{{ c.name }}</h2>
             <span class="badge">{{ c.tasks.length }}</span>
           </header>

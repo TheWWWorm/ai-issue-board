@@ -2,9 +2,9 @@
   margin-bottom: 18px;
 }
 .channel button[aria-pressed='true'] {
-  background: var(--green);
-  color: var(--paper);
-  border-color: var(--green);
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 .workers {
   display: grid;

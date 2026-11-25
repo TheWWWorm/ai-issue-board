@@ -32,19 +32,19 @@
   border: 1px solid var(--line);
   padding: 3px;
   border-radius: 8px;
-  background: light-dark(#e9ede5, #1b251e);
+  background: var(--soft);
   gap: 2px;
 }
 .seg button {
   border: 1px solid transparent;
   background: transparent;
   padding: 5px 12px;
-  color: light-dark(#536052, #cad6c8);
+  color: var(--muted);
   font-size: 13px;
 }
 .seg button[aria-pressed='true'] {
-  background: light-dark(white, #28342b);
-  border-color: light-dark(#d7ddd3, #556751);
+  background: var(--panel);
+  border-color: var(--line);
   box-shadow: 0 1px 3px #1b321915;
   color: var(--ink);
 }
@@ -71,8 +71,8 @@
 }
 .lane {
   min-width: 0;
-  background: light-dark(#edefe9, #1a231c);
-  border: 1px solid light-dark(#e0e4da, #394638);
+  background: var(--soft);
+  border: 1px solid var(--line);
   border-radius: 10px;
   padding: 10px;
   min-height: 315px;
@@ -100,25 +100,25 @@
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #89988a;
+  background: var(--closed);
 }
-.blue.dot {
-  background: #6092bc;
+.dot.new {
+  background: var(--new);
 }
-.amber.dot {
-  background: #cc9a39;
+.dot.active {
+  background: var(--active);
 }
-.violet.dot {
-  background: #9773b7;
+.dot.fixed {
+  background: var(--fixed);
 }
-.teal.dot {
-  background: #419f97;
+.dot.tested {
+  background: var(--tested);
+}
+.dot.verified {
+  background: var(--verified);
 }
 .lanes.single {
   grid-template-columns: minmax(0, 620px);
-}
-.green.dot {
-  background: #629266;
 }
 .card {
   width: 100%;
@@ -130,13 +130,13 @@
   gap: 10px;
   border-radius: 8px;
   padding: 12px;
-  background: light-dark(#fff, #28342b);
+  background: var(--panel);
   box-shadow: 0 2px 3px #28362107;
   margin-bottom: 9px;
 }
 .card:hover {
-  background: light-dark(#fff, #28342b);
-  border-color: #8ea286;
+  background: var(--panel);
+  border-color: var(--accent);
   box-shadow: 0 3px 9px #1b321914;
 }
 .card strong {
@@ -146,7 +146,7 @@
   overflow-wrap: anywhere;
 }
 .card-meta .code {
-  color: light-dark(#748071, #b2c2b0);
+  color: var(--muted);
 }
 .prio {
   font:
@@ -154,8 +154,8 @@
     monospace;
   border-radius: 4px;
   padding: 1px 5px;
-  background: light-dark(#edf0e9, #38443a);
-  color: light-dark(#596453, #c9d6c5);
+  background: var(--soft);
+  color: var(--ink);
 }
 .chips {
   gap: 4px;
@@ -168,29 +168,21 @@
   font-weight: 620;
 }
 .area {
-  border: 1px solid light-dark(#e3e6dd, #485846);
-  color: light-dark(#687164, #becbb8);
+  border: 1px solid var(--line);
+  color: var(--muted);
 }
 .type {
   text-transform: capitalize;
-  background: light-dark(#e7ebf5, #313e51);
-  color: light-dark(#546487, #c3d5f4);
-}
-.type[data-kind='feature'] {
-  background: light-dark(#e9e4f4, #433653);
-  color: light-dark(#755892, #e0c9f4);
-}
-.type[data-kind='bug'] {
-  background: light-dark(#fae2d8, #50362b);
-  color: light-dark(#924e37, #f8c6b1);
+  background: var(--soft);
+  color: var(--ink);
 }
 .card-foot {
-  border-top: 1px solid light-dark(#edf0e9, #38443a);
+  border-top: 1px solid var(--soft);
   padding-top: 8px;
   margin-top: 1px;
   font-size: 10px;
   font-weight: 520;
-  color: light-dark(#6b766a, #bcc9b9);
+  color: var(--muted);
 }
 .person,
 .note-count {
@@ -225,7 +217,7 @@
 table {
   width: 100%;
   border-collapse: collapse;
-  background: light-dark(white, #28342b);
+  background: var(--panel);
   text-align: left;
 }
 td,

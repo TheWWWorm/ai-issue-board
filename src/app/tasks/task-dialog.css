@@ -1,16 +1,35 @@
 dialog {
-  width: min(680px, calc(100vw - 32px));
-  max-height: 94dvh;
+  position: fixed;
+  inset: 0 auto 0 0;
+  margin: 0;
+  width: min(680px, calc(100vw - 44px));
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+  overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--paper);
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
   color: var(--ink);
   padding: 22px;
-  box-shadow: 0 25px 90px #0d1d1c44;
+  box-shadow: var(--shadow);
 }
 .issue-dialog {
-  width: min(1060px, calc(100vw - 48px));
+  width: min(1060px, calc(100vw - max(44px, 14vw)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog[open] {
+    animation: slide-in 160ms ease-out;
+  }
+}
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
 }
 .issue-toolbar,
 .discussion-heading,
@@ -61,22 +80,15 @@ dialog {
 @media (max-width: 640px) {
   dialog,
   .issue-dialog {
-    width: 100%;
-    max-width: 100%;
-    max-height: 100dvh;
-    border-radius: 12px;
+    width: calc(100vw - 44px);
     padding: 16px;
-  }
-  .issue-dialog {
-    height: 100dvh;
-    border-radius: 0;
   }
   .dialog-bar {
     top: -16px;
   }
 }
 dialog::backdrop {
-  background: #13241b70;
+  background: rgba(10, 14, 22, 0.45);
 }
 h2 {
   font-size: 25px;

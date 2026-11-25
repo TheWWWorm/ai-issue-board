@@ -1,11 +1,25 @@
 @import '@fontsource-variable/dm-sans';
 :root {
-  --paper: light-dark(#fcfcf9, #202923);
-  --bg: light-dark(#f5f6f1, #141b17);
-  --ink: light-dark(#202c24, #e5eee4);
-  --muted: light-dark(#667167, #aebdab);
-  --line: light-dark(#dbe0d6, #455344);
-  --green: light-dark(#285c42, #a7db9b);
+  --bg: light-dark(#f3f4f7, #11141a);
+  --panel: light-dark(#ffffff, #1a1e26);
+  --ink: light-dark(#1a2233, #e4e8ef);
+  --muted: light-dark(#667085, #98a3b6);
+  --line: light-dark(#dde1e9, #2b313c);
+  --soft: light-dark(#eef1f6, #232934);
+  --accent: light-dark(#2563eb, #6ea0ff);
+  --accent-ink: light-dark(#ffffff, #0d1422);
+  --new: light-dark(#d97706, #f0a23b);
+  --active: light-dark(#2563eb, #6ea0ff);
+  --resolved: light-dark(#16a34a, #4cc27a);
+  --fixed: light-dark(#65a30d, #a3d65c);
+  --tested: light-dark(#0d9488, #2dd4bf);
+  --verified: var(--resolved);
+  --closed: light-dark(#8892a4, #6f7a8c);
+  --p1: light-dark(#dc2626, #f87171);
+  --p2: light-dark(#ea580c, #fb923c);
+  --p3: light-dark(#64748b, #94a3b8);
+  --shadow: 0 8px 30px rgba(16, 24, 40, 0.16);
+  --paper: var(--panel);
   color-scheme: light dark;
   font:
     14px/1.48 'DM Sans Variable',
@@ -49,21 +63,21 @@ button,
 }
 button:hover,
 .button:hover {
-  border-color: light-dark(#a5b7a4, #758874);
-  background: light-dark(#f1f5ec, #354336);
+  border-color: var(--accent);
+  background: var(--soft);
 }
 button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 .primary {
-  background: #244d36;
-  color: white;
-  border-color: #244d36;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: var(--accent);
 }
 .primary:hover {
-  background: #346346;
-  color: white;
+  background: color-mix(in srgb, var(--accent) 90%, var(--ink));
+  color: var(--accent-ink);
 }
 .quiet {
   border: 0;
@@ -71,10 +85,10 @@ button:disabled {
   color: var(--muted);
 }
 a {
-  color: var(--green);
+  color: var(--accent);
 }
 :focus-visible {
-  outline: 3px solid #658d43;
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 h1,
@@ -114,9 +128,9 @@ small {
 .avatar {
   display: inline-grid;
   place-items: center;
-  background: light-dark(#e7eccf, #364632);
-  color: light-dark(#3a5233, #d6e8ca);
-  border: 1px solid light-dark(#d6ddbf, #65775d);
+  background: var(--soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
   width: 30px;
   height: 30px;
   border-radius: 9px;
@@ -132,8 +146,8 @@ small {
 input,
 select,
 textarea {
-  background: light-dark(white, #28342b);
-  border: 1px solid light-dark(#cdd5c9, #51604e);
+  background: var(--panel);
+  border: 1px solid var(--line);
   border-radius: 6px;
   padding: 8px 10px;
   min-width: 0;
@@ -182,8 +196,8 @@ label.field {
   padding: 2px 7px;
   font-size: 11px;
   font-weight: 650;
-  background: light-dark(#edf0e8, #354136);
-  color: light-dark(#52604e, #ced9ca);
+  background: var(--soft);
+  color: var(--ink);
 }
 .empty {
   color: var(--muted);
@@ -203,7 +217,7 @@ label.field {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--green);
+  color: var(--accent);
   text-align: left;
 }
 .scroll {
@@ -215,8 +229,8 @@ label.field {
   min-width: 21px;
   height: 20px;
   border-radius: 5px;
-  background: light-dark(#e4e8df, #364337);
-  color: light-dark(#576253, #c4d0be);
+  background: var(--soft);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 650;
 }
@@ -255,31 +269,18 @@ time {
   background: var(--paper);
 }
 
-.tile.moss {
-  background: light-dark(#e4edd5, #34442c);
-  color: light-dark(#526a36, #c3dcac);
-}
-.tile.blue {
-  background: light-dark(#e0ebf6, #2a3b4a);
-  color: light-dark(#40698b, #b6d6ed);
-}
-.tile.amber {
-  background: light-dark(#f9edcf, #463c29);
-  color: light-dark(#89631e, #f2d694);
-}
-.tile.violet {
-  background: light-dark(#e9e3f3, #3d344b);
-  color: light-dark(#705989, #ddcbee);
+.tile {
+  background: var(--soft);
+  color: var(--accent);
 }
 .prio.p1 {
-  background: light-dark(#ffded4, #56332c);
-  color: light-dark(#8b3923, #ffc7b4);
+  background: var(--p1);
+  color: light-dark(white, #11141a);
 }
 .prio.p2 {
-  background: light-dark(#fbebca, #493c27);
-  color: light-dark(#84632d, #f0d7a0);
+  background: var(--p2);
+  color: #11141a;
 }
-
 .metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -294,7 +295,7 @@ time {
 }
 .metric-top {
   font-size: 13px;
-  color: light-dark(#556156, #c2cebf);
+  color: var(--muted);
   font-weight: 550;
 }
 .metric strong {

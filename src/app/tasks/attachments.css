@@ -4,7 +4,7 @@
   border-radius: 8px;
 }
 :host(.dragging) {
-  outline: 2px dashed var(--accent, #638665);
+  outline: 2px dashed var(--accent);
   outline-offset: 3px;
 }
 .tools,

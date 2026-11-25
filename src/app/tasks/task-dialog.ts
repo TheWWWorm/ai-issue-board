@@ -46,14 +46,48 @@ export class TaskDialog implements AfterViewInit {
   name = this.store.actor();
   kind = 'human';
   busy = false;
+  private pressedBackdrop = false;
+  private exitAnimation?: Animation;
   private trigger = document.activeElement;
   ngOnDestroy() {
+    this.exitAnimation?.cancel();
     this.dialog().nativeElement.close();
     if (this.trigger instanceof HTMLElement && this.trigger.isConnected)
       this.trigger.focus({ preventScroll: true });
   }
   ngAfterViewInit() {
     this.dialog().nativeElement.showModal();
+  }
+  private onBackdrop(event: MouseEvent) {
+    const panel = this.dialog().nativeElement;
+    if (event.target !== panel) return false;
+    const rect = panel.getBoundingClientRect();
+    return (
+      event.clientX < rect.left ||
+      event.clientX >= rect.right ||
+      event.clientY < rect.top ||
+      event.clientY >= rect.bottom
+    );
+  }
+  beginPress(event: PointerEvent) {
+    this.pressedBackdrop = event.isPrimary && event.button === 0 && this.onBackdrop(event);
+  }
+  finishPress(event: MouseEvent) {
+    if (this.pressedBackdrop && this.onBackdrop(event)) this.dismiss();
+    this.pressedBackdrop = false;
+  }
+  dismiss() {
+    if (this.exitAnimation) return;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.store.close();
+      return;
+    }
+    const panel = this.dialog().nativeElement;
+    this.exitAnimation = panel.animate(
+      [{ transform: getComputedStyle(panel).transform }, { transform: 'translateX(-100%)' }],
+      { duration: 160, easing: 'ease-in', fill: 'forwards' },
+    );
+    this.exitAnimation.onfinish = () => this.store.close();
   }
   async submit(action: () => Promise<unknown>) {
     if (this.busy) return;

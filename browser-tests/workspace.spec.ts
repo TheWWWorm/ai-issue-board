@@ -173,9 +173,9 @@ test('dark appearance, question indicators, actual issue links and visible close
   await page.goto(host);
   const background = () =>
     page.locator('html').evaluate((el) => getComputedStyle(el).backgroundColor);
-  await expect.poll(background).toBe('rgb(20, 27, 23)');
+  await expect.poll(background).toBe('rgb(17, 20, 26)');
   await page.getByRole('combobox', { name: 'Theme' }).selectOption('light');
-  await expect.poll(background).toBe('rgb(245, 246, 241)');
+  await expect.poll(background).toBe('rgb(243, 244, 247)');
   await page.getByRole('combobox', { name: 'Theme' }).selectOption('dark');
   await page.reload();
   await expect(page.getByRole('combobox', { name: 'Theme' })).toHaveValue('dark');
@@ -298,7 +298,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await expect(dialog.getByAltText('Issue attachment')).toHaveCount(2);
   await page.setViewportSize({ width: 390, height: 844 });
   const box = (await dialog.boundingBox())!;
-  expect(box.width).toBe(390);
+  expect(box.width).toBeCloseTo(346);
   expect(box.height).toBeGreaterThan(800);
   await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
   await expect(page.getByRole('button', { name: 'Close dialog' })).toBeInViewport();
@@ -441,4 +441,70 @@ test('long evidence and full-width issue notes share one reading flow', async ({
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await dialog.getByRole('button', { name: 'Write a note' }).click();
   await expect(dialog.getByLabel('Add a note')).toBeFocused();
+});
+test('dismiss a left drawer from its backdrop and keep inside gestures in the issue', async ({
+  page,
+  host,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(host);
+  const card = page.getByRole('button', { name: /DOC-3.*Group related/ });
+  await card.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  const view = page.viewportSize()!;
+  await page.mouse.click(view.width - 6, view.height / 2);
+  await expect(dialog).toHaveCount(0);
+  await expect(card).toBeFocused();
+  await expect(page).not.toHaveURL(/issue=/);
+  await card.click();
+  await expect(dialog).toBeVisible();
+  const rect = (await dialog.boundingBox())!;
+  expect(rect.x).toBe(0);
+  expect(rect.y).toBe(0);
+  expect(rect.height).toBe(view.height);
+  await page.mouse.click(rect.x + 6, rect.y + 6);
+  await expect(dialog).toBeVisible();
+  await page.mouse.move(rect.x + 10, rect.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(view.width - 6, rect.height / 2);
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'New issue' }).click();
+  await expect(dialog).toBeVisible();
+  const phone = (await dialog.boundingBox())!;
+  expect(phone.x).toBe(0);
+  expect(390 - phone.width).toBeGreaterThanOrEqual(44);
+  await page.mouse.click(380, 420);
+  await expect(dialog).toHaveCount(0);
+});
+test('classic and Angular boards share their light and dark colors', async ({
+  page,
+  context,
+  host,
+}) => {
+  const classic = await context.newPage();
+  await Promise.all([page.goto(host), classic.goto(host + '/classic')]);
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await Promise.all([page.emulateMedia({ colorScheme }), classic.emulateMedia({ colorScheme })]);
+    for (const [selector, original] of [
+      ['html', 'body'],
+      ['.card', '.card'],
+      ['.lane', '.col'],
+      ['button.primary', 'button.primary'],
+      ...['new', 'active', 'fixed', 'tested', 'verified', 'closed'].map((state) => [
+        '.lane .dot.' + state,
+        '.col .dot.' + state,
+      ]),
+    ]) {
+      const expected = await classic
+        .locator(original)
+        .first()
+        .evaluate((el) => getComputedStyle(el).backgroundColor);
+      await expect(page.locator(selector).first()).toHaveCSS('background-color', expected);
+    }
+  }
 });

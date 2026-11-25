@@ -4,8 +4,9 @@
   min-height: 100dvh;
 }
 aside {
-  background: #192724;
-  color: #e8eee9;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -28,10 +29,10 @@ aside {
   width: 34px;
   height: 36px;
   border-radius: 10px;
-  background: #c9f383;
+  background: var(--accent);
   display: grid;
   place-items: center;
-  color: #243321;
+  color: var(--accent-ink);
   transform: rotate(-4deg);
 }
 .logomark lab-icon {
@@ -44,7 +45,7 @@ aside {
   font-size: 10px;
   letter-spacing: 1.5px;
   text-transform: uppercase;
-  color: #a2b4a8;
+  color: var(--muted);
   margin: 0 12px 10px;
 }
 .nav-block a,
@@ -52,7 +53,7 @@ aside {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #c6d4cc;
+  color: var(--muted);
   padding: 10px 13px;
   border-radius: 7px;
   font-size: 14px;
@@ -61,11 +62,12 @@ aside {
 }
 .nav-block a:hover,
 .nav-foot a:hover {
-  background: #273a32;
+  background: var(--soft);
 }
 .nav-block a.current {
-  background: #344838;
-  color: #d5f99b;
+  box-shadow: inset 3px 0 var(--accent);
+  background: var(--soft);
+  color: var(--ink);
 }
 .nav-foot {
   margin-top: auto;
@@ -73,7 +75,7 @@ aside {
 .nav-foot button {
   margin-top: 15px;
   border: 0;
-  border-top: 1px solid #405046;
+  border-top: 1px solid var(--line);
   background: transparent;
   padding: 17px 8px 2px;
   width: 100%;
@@ -86,7 +88,7 @@ aside {
 .nav-foot small {
   font-size: 11px;
   display: block;
-  color: #aec0b3;
+  color: var(--muted);
 }
 .trail {
   margin-left: auto;
@@ -107,7 +109,7 @@ aside {
   font-weight: 600;
 }
 .sep {
-  color: #a8ada5;
+  color: var(--muted);
 }
 .spacer {
   flex: 1;
@@ -193,7 +195,7 @@ main {
     left: 0;
     width: 218px;
     height: calc(100dvh - 54px);
-    box-shadow: 4px 3px 20px #13221d44;
+    box-shadow: 4px 3px 20px rgba(16,24,40,.16);
   }
   .mobile-toggle {
     display: inline-flex;

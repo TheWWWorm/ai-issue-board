@@ -69,20 +69,18 @@ export class TaskBoard {
     const tasks = this.store.items(),
       team = this.store.team();
     return [
-      { title: 'Total issues', value: tasks.length, icon: 'layers-3', tone: 'moss' },
+      { title: 'Total issues', value: tasks.length, icon: 'layers-3' },
       {
         title: 'Active',
         value: tasks.filter((t) => t.status === 'active').length,
         icon: 'circle-play',
-        tone: 'blue',
       },
       {
         title: 'Awaiting answer',
         value: this.store.board()?.questions.filter((q) => q.state === 'open').length ?? 0,
         icon: 'circle-help',
-        tone: 'amber',
       },
-      { title: 'Workers', value: team.workers.length, icon: 'users-round', tone: 'violet' },
+      { title: 'Workers', value: team.workers.length, icon: 'users-round' },
     ];
   });
   pick(task: Task) {

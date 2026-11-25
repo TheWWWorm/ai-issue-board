@@ -94,12 +94,12 @@ export interface Team {
   messages: Message[];
 }
 export const lanes = [
-  { state: 'new', name: 'New', color: 'gray' },
-  { state: 'active', name: 'Active', color: 'blue' },
-  { state: 'fixed', name: 'Fixed in source', color: 'amber' },
-  { state: 'tested', name: 'Passed in editor', color: 'violet' },
-  { state: 'verified', name: 'Passed in package', color: 'teal' },
-  { state: 'closed', name: 'Closed', color: 'green' },
+  { state: 'new', name: 'New' },
+  { state: 'active', name: 'Active' },
+  { state: 'fixed', name: 'Fixed in source' },
+  { state: 'tested', name: 'Passed in editor' },
+  { state: 'verified', name: 'Passed in package' },
+  { state: 'closed', name: 'Closed' },
 ];
 export const labels: Record<string, string> = Object.fromEntries(
   lanes.map((l) => [l.state, l.name]),
