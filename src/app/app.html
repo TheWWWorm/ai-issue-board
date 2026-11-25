@@ -1,7 +1,7 @@
 <a class="skip" href="#main-content" (click)="$event.preventDefault(); main.focus()"
   >Skip to workspace</a
 >
-<div class="shell">
+<div class="shell" [class.with-drawer]="store.dialog()">
   <aside [class.mobile-open]="mobileNav()">
     <div class="brand">
       <span class="logomark"><lab-icon name="flask-conical" /></span>AI Issue Board

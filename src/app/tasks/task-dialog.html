@@ -3,8 +3,6 @@
   [class.issue-dialog]="store.dialog() === 'new' || store.dialog() === 'detail'"
   aria-labelledby="dialog-title"
   (cancel)="$event.preventDefault(); dismiss()"
-  (pointerdown)="beginPress($event)"
-  (click)="finishPress($event)"
 >
   <div class="line dialog-bar">
     <span class="eyebrow">{{

@@ -30,7 +30,7 @@ export class TaskDialog implements AfterViewInit {
         name: this.projectName,
         prefix: this.prefix.toUpperCase().trim(),
       });
-      location.assign(this.store.projectUrl(result.slug));
+      if (!this.listeners.signal.aborted) location.assign(this.store.projectUrl(result.slug));
     } catch (error) {
       this.store.report(error);
     }
@@ -46,45 +46,65 @@ export class TaskDialog implements AfterViewInit {
   name = this.store.actor();
   kind = 'human';
   busy = false;
-  private pressedBackdrop = false;
+  private pressedOutside = false;
+  private returnFocus = false;
+  private readonly listeners = new AbortController();
   private exitAnimation?: Animation;
   private trigger = document.activeElement;
   ngOnDestroy() {
+    this.listeners.abort();
     this.exitAnimation?.cancel();
-    this.dialog().nativeElement.close();
-    if (this.trigger instanceof HTMLElement && this.trigger.isConnected)
+    const panel = this.dialog().nativeElement;
+    const restoreFocus = this.returnFocus || panel.contains(document.activeElement);
+    panel.close();
+    if (restoreFocus && this.trigger instanceof HTMLElement && this.trigger.isConnected)
       this.trigger.focus({ preventScroll: true });
   }
   ngAfterViewInit() {
-    this.dialog().nativeElement.showModal();
-  }
-  private onBackdrop(event: MouseEvent) {
     const panel = this.dialog().nativeElement;
-    if (event.target !== panel) return false;
-    const rect = panel.getBoundingClientRect();
-    return (
-      event.clientX < rect.left ||
-      event.clientX >= rect.right ||
-      event.clientY < rect.top ||
-      event.clientY >= rect.bottom
+    panel.show();
+    const options = { capture: true, signal: this.listeners.signal };
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        this.pressedOutside =
+          event.isPrimary && event.button === 0 && !event.composedPath().includes(panel);
+      },
+      options,
     );
-  }
-  beginPress(event: PointerEvent) {
-    this.pressedBackdrop = event.isPrimary && event.button === 0 && this.onBackdrop(event);
-  }
-  finishPress(event: MouseEvent) {
-    if (this.pressedBackdrop && this.onBackdrop(event)) this.dismiss();
-    this.pressedBackdrop = false;
+    // Close before the board handles the same click, including a click that opens another issue.
+    document.addEventListener(
+      'click',
+      (event) => {
+        if ((this.pressedOutside || event.detail === 0) && !event.composedPath().includes(panel)) {
+          this.returnFocus = false;
+          this.store.close();
+        }
+        this.pressedOutside = false;
+      },
+      options,
+    );
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape' && !event.defaultPrevented) {
+          event.preventDefault();
+          this.dismiss();
+        }
+      },
+      { signal: this.listeners.signal },
+    );
   }
   dismiss() {
     if (this.exitAnimation) return;
+    this.returnFocus = this.dialog().nativeElement.contains(document.activeElement);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.store.close();
       return;
     }
     const panel = this.dialog().nativeElement;
     this.exitAnimation = panel.animate(
-      [{ transform: getComputedStyle(panel).transform }, { transform: 'translateX(-100%)' }],
+      [{ transform: getComputedStyle(panel).transform }, { transform: 'translateX(100%)' }],
       { duration: 160, easing: 'ease-in', fill: 'forwards' },
     );
     this.exitAnimation.onfinish = () => this.store.close();
@@ -109,10 +129,14 @@ export class TaskDialog implements AfterViewInit {
         type: this.type,
         priority: this.priority ? Number(this.priority) : null,
       })
-    )
+    ) {
+      if (!this.listeners.signal.aborted) this.store.close();
+    }
+  };
+  join = async () => {
+    if ((await this.store.join(this.name.trim(), this.kind)) && !this.listeners.signal.aborted)
       this.store.close();
   };
-  join = () => this.store.join(this.name.trim(), this.kind);
   saveNote = async () => {
     const t = this.store.selected();
     if (

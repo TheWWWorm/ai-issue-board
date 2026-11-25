@@ -150,7 +150,8 @@ export class Store {
     if (await this.change('POST', 'team/join', { worker: name, kind })) {
       this.actor.set(name.toLowerCase().trim());
       localStorage.setItem('issue-lab.worker', this.actor());
-      this.close();
+      return true;
     }
+    return false;
   }
 }

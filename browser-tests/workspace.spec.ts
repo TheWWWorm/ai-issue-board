@@ -270,7 +270,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await page.goto(host);
   await page.getByRole('button', { name: 'New issue' }).click();
   const dialog = page.getByRole('dialog');
-  expect((await dialog.boundingBox())!.width).toBeGreaterThan(900);
+  expect((await dialog.boundingBox())!.width).toBeGreaterThan(640);
   await page.getByLabel('Title', { exact: true }).fill('Screenshot from clipboard');
   const body = page.getByLabel('Description', { exact: true });
   await body.focus();
@@ -442,43 +442,55 @@ test('long evidence and full-width issue notes share one reading flow', async ({
   await dialog.getByRole('button', { name: 'Write a note' }).click();
   await expect(dialog.getByLabel('Add a note')).toBeFocused();
 });
-test('dismiss a left drawer from its backdrop and keep inside gestures in the issue', async ({
+test('right drawer allows one-click issue switching, board controls and keyboard navigation', async ({
   page,
   host,
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(host);
-  const card = page.getByRole('button', { name: /DOC-3.*Group related/ });
-  await card.click();
+  const first = page.getByRole('button', { name: /DOC-1.*Make the search/ });
+  const other = page.getByRole('button', { name: /DOC-3.*Group related/ });
   const dialog = page.getByRole('dialog');
+  await first.click();
   await expect(dialog).toBeVisible();
+  expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(false);
   const view = page.viewportSize()!;
-  await page.mouse.click(view.width - 6, view.height / 2);
-  await expect(dialog).toHaveCount(0);
-  await expect(card).toBeFocused();
-  await expect(page).not.toHaveURL(/issue=/);
-  await card.click();
-  await expect(dialog).toBeVisible();
   const rect = (await dialog.boundingBox())!;
-  expect(rect.x).toBe(0);
+  expect(rect.x + rect.width).toBeCloseTo(view.width);
   expect(rect.y).toBe(0);
   expect(rect.height).toBe(view.height);
-  await page.mouse.click(rect.x + 6, rect.y + 6);
-  await expect(dialog).toBeVisible();
-  await page.mouse.move(rect.x + 10, rect.height / 2);
+  await page.mouse.move(rect.x + 12, rect.height / 2);
   await page.mouse.down();
-  await page.mouse.move(view.width - 6, rect.height / 2);
+  await page.mouse.move(rect.x - 12, rect.height / 2);
   await page.mouse.up();
+  await expect(dialog).toBeVisible();
+  await other.click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Group related articles by topic' }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/issue=DOC-3/);
+  const search = page.getByRole('textbox', { name: 'Search issues' });
+  await search.click();
+  await expect(search).toBeFocused();
+  await expect(dialog).toHaveCount(0);
+  await search.fill('DOC-1');
+  await first.click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('link', { name: 'Open in classic board' }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(false);
   await expect(dialog).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
+  await expect(page).not.toHaveURL(/issue=/);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'New issue' }).click();
   await expect(dialog).toBeVisible();
   const phone = (await dialog.boundingBox())!;
-  expect(phone.x).toBe(0);
-  expect(390 - phone.width).toBeGreaterThanOrEqual(44);
-  await page.mouse.click(380, 420);
+  expect(phone.x).toBeGreaterThanOrEqual(44);
+  expect(phone.x + phone.width).toBeCloseTo(390);
+  await page.mouse.click(10, 420);
   await expect(dialog).toHaveCount(0);
 });
 test('classic and Angular boards share their light and dark colors', async ({

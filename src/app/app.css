@@ -1,3 +1,25 @@
+:host {
+  --drawer-width: min(680px, calc(100vw - 44px));
+}
+@media (min-width: 1160px) {
+  :host {
+    --drawer-width: min(1060px, 46vw);
+  }
+  .shell.with-drawer {
+    margin-right: var(--drawer-width);
+    grid-template-columns: 174px minmax(0, 1fr);
+  }
+  .with-drawer .topbar,
+  .with-drawer main {
+    padding-inline: 16px;
+  }
+  .with-drawer .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 62px;
+    padding-block: 8px;
+  }
+}
 .shell {
   display: grid;
   grid-template-columns: 214px minmax(0, 1fr);
@@ -195,7 +217,7 @@ main {
     left: 0;
     width: 218px;
     height: calc(100dvh - 54px);
-    box-shadow: 4px 3px 20px rgba(16,24,40,.16);
+    box-shadow: 4px 3px 20px rgba(16, 24, 40, 0.16);
   }
   .mobile-toggle {
     display: inline-flex;
