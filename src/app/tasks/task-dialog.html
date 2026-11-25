@@ -1,13 +1,14 @@
-<dialog
+<section
+  class="drawer-panel"
+  tabindex="-1"
   #panel
   [class.issue-dialog]="store.dialog() === 'new' || store.dialog() === 'detail'"
   aria-labelledby="dialog-title"
-  (cancel)="$event.preventDefault(); dismiss()"
 >
   <div class="line dialog-bar">
     <span class="eyebrow">{{
       store.dialog() === 'detail' ? store.selected()?.id : 'Workspace'
-    }}</span><button class="quiet" aria-label="Close dialog" (click)="dismiss()">
+    }}</span><button class="quiet" aria-label="Close panel" (click)="dismiss()">
       <lab-icon name="x" /> Close
     </button>
   </div>
@@ -233,4 +234,4 @@
       }
     }
   }
-</dialog>
+</section>

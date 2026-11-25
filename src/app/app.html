@@ -91,34 +91,39 @@
       >
     </header>
     <main id="main-content" tabindex="-1" #main>
-      @if (store.error()) {
-        <div role="alert" class="alert">
-          {{ store.error()
-          }}<button (click)="store.error.set('')" aria-label="Dismiss error">×</button>
-        </div>
-      }
-      @if (store.board()?.meta?.stale_server) {
-        <p class="alert">Restart the board server to load the updated application.</p>
-      }
-      @switch (tab()) {
-        @case ('board') {
-          <lab-task-board />
+      <div class="board-pane">
+        @if (store.error()) {
+          <div role="alert" class="alert">
+            {{ store.error()
+            }}<button (click)="store.error.set('')" aria-label="Dismiss error">×</button>
+          </div>
         }
-        @case ('workers') {
-          <lab-collaboration view="workers" />
+        @if (store.board()?.meta?.stale_server) {
+          <p class="alert">Restart the board server to load the updated application.</p>
         }
-        @case ('messages') {
-          <lab-collaboration view="messages" />
+        @switch (tab()) {
+          @case ('board') {
+            <lab-task-board />
+          }
+          @case ('workers') {
+            <lab-collaboration view="workers" />
+          }
+          @case ('messages') {
+            <lab-collaboration view="messages" />
+          }
+          @default {
+            <lab-records [view]="tab()" />
+          }
         }
-        @default {
-          <lab-records [view]="tab()" />
+      </div>
+      @if (store.dialog()) {
+        @for (
+          key of [store.dialog() === 'detail' ? store.selected()?.id : store.dialog()];
+          track key
+        ) {
+          <lab-task-dialog />
         }
       }
     </main>
   </div>
 </div>
-@if (store.dialog()) {
-  @for (key of [store.dialog() === 'detail' ? store.selected()?.id : store.dialog()]; track key) {
-    <lab-task-dialog />
-  }
-}

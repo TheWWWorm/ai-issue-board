@@ -1,25 +1,3 @@
-:host {
-  --drawer-width: min(680px, calc(100vw - 44px));
-}
-@media (min-width: 1160px) {
-  :host {
-    --drawer-width: min(1060px, 46vw);
-  }
-  .shell.with-drawer {
-    margin-right: var(--drawer-width);
-    grid-template-columns: 174px minmax(0, 1fr);
-  }
-  .with-drawer .topbar,
-  .with-drawer main {
-    padding-inline: 16px;
-  }
-  .with-drawer .topbar {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 62px;
-    padding-block: 8px;
-  }
-}
 .shell {
   display: grid;
   grid-template-columns: 214px minmax(0, 1fr);
@@ -126,13 +104,6 @@ aside {
   font-size: 13px;
   color: var(--muted);
 }
-.topbar strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.sep {
-  color: var(--muted);
-}
 .spacer {
   flex: 1;
 }
@@ -157,16 +128,49 @@ aside {
 .live.off {
   filter: grayscale(1);
 }
-.date {
-  margin-right: 8px;
-}
 .page {
   min-width: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  height: 100dvh;
+  container: workspace / inline-size;
 }
 main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 0;
+}
+.board-pane {
+  min-width: 0;
+  overflow: auto;
   padding: 32px clamp(18px, 3vw, 44px) 44px;
+  width: 100%;
   max-width: 1900px;
-  margin: auto;
+  margin-inline: auto;
+  container: board / inline-size;
+}
+.with-drawer main {
+  grid-template-columns: minmax(0, 1fr) min(54%, 1060px);
+}
+.with-drawer .board-pane {
+  padding-inline: 16px;
+}
+@container workspace (max-width: 760px) {
+  .project-choice > span,
+  .theme-control > span {
+    display: none;
+  }
+  .project-choice select {
+    max-width: 100%;
+  }
+
+  .with-drawer main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .with-drawer .board-pane {
+    display: none;
+  }
 }
 .mobile-toggle {
   display: none;
@@ -222,16 +226,13 @@ main {
   .mobile-toggle {
     display: inline-flex;
   }
-  .date {
-    display: none;
-  }
   .topbar {
     height: 54px;
   }
   .brand {
     padding-bottom: 20px;
   }
-  main {
+  .board-pane {
     padding-top: 20px;
   }
 }

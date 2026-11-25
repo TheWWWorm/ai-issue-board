@@ -258,3 +258,12 @@ td .link-button {
     min-height: 100px;
   }
 }
+
+@container board (max-width: 590px) {
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .right {
+    flex-wrap: wrap;
+  }
+}

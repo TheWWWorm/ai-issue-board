@@ -17,7 +17,7 @@ import { classicItem, labels } from '../models';
 })
 export class TaskDialog implements AfterViewInit {
   readonly store = inject(Store);
-  readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
+  readonly dialog = viewChild.required<ElementRef<HTMLElement>>('panel');
   readonly recordLink = recordLink;
   readonly classicItem = classicItem;
   readonly labels = labels;
@@ -56,13 +56,13 @@ export class TaskDialog implements AfterViewInit {
     this.exitAnimation?.cancel();
     const panel = this.dialog().nativeElement;
     const restoreFocus = this.returnFocus || panel.contains(document.activeElement);
-    panel.close();
     if (restoreFocus && this.trigger instanceof HTMLElement && this.trigger.isConnected)
       this.trigger.focus({ preventScroll: true });
   }
   ngAfterViewInit() {
     const panel = this.dialog().nativeElement;
-    panel.show();
+    const initial = panel.querySelector<HTMLElement>('[autofocus]') ?? panel;
+    initial.focus({ preventScroll: true });
     const options = { capture: true, signal: this.listeners.signal };
     document.addEventListener(
       'pointerdown',

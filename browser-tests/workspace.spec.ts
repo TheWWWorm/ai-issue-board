@@ -49,8 +49,12 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
       await client.goto(host);
       await client.getByRole('button', { name: /join workspace.*choose/i }).click();
       await client.getByLabel('Worker handle').fill(name);
-      await client.getByRole('dialog').getByRole('button', { name: 'Join workspace' }).click();
-      await expect(client.getByRole('dialog')).toHaveCount(0);
+      await client
+        .locator('lab-task-dialog')
+        .getByRole('region')
+        .getByRole('button', { name: 'Join workspace' })
+        .click();
+      await expect(client.locator('lab-task-dialog').getByRole('region')).toHaveCount(0);
     }
     await page.getByRole('button', { name: 'New issue' }).click();
     await page.getByLabel('Title', { exact: true }).fill('Review public changelog');
@@ -67,7 +71,7 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
     await remote.getByRole('button', { name: /Review public changelog/ }).click();
     await expect(remote.getByRole('button', { name: 'Claimed by alex' })).toBeDisabled();
     for (const client of [page, remote]) {
-      await client.getByRole('button', { name: 'Close dialog' }).click();
+      await client.getByRole('button', { name: 'Close panel' }).click();
       await client.getByRole('link', { name: 'Messages', exact: true }).click();
     }
     await page.getByLabel('Recipient').selectOption('sam');
@@ -136,8 +140,12 @@ test('projects share workspace chat, retain their own rooms and open tagged issu
   await expect(page.locator('.card')).toHaveCount(0);
   await page.getByRole('button', { name: /join workspace.*choose/i }).click();
   await page.getByLabel('Worker handle').fill('morgan');
-  await page.getByRole('dialog').getByRole('button', { name: 'Join workspace' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page
+    .locator('lab-task-dialog')
+    .getByRole('region')
+    .getByRole('button', { name: 'Join workspace' })
+    .click();
+  await expect(page.locator('lab-task-dialog').getByRole('region')).toHaveCount(0);
   await page.getByRole('link', { name: 'Messages', exact: true }).click();
   await page.getByLabel('Mention a project').selectOption('demiurges');
   await page.getByLabel('Message', { exact: true }).press('End');
@@ -185,7 +193,7 @@ test('dark appearance, question indicators, actual issue links and visible close
   const link = page.getByRole('link', { name: /DOC-3 Group related/ });
   await expect(link).toHaveAttribute('href', '/p/atlas-documentation-demo/?issue=DOC-3#board');
   await link.click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
   await expect(
     dialog.getByRole('heading', { name: 'Group related articles by topic' }),
   ).toBeVisible();
@@ -193,7 +201,7 @@ test('dark appearance, question indicators, actual issue links and visible close
   await dialog.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  const close = dialog.getByRole('button', { name: 'Close dialog' });
+  const close = dialog.getByRole('button', { name: 'Close panel' });
   await expect(close).toHaveText('Close');
   await expect(close).toBeInViewport();
   await close.click();
@@ -247,7 +255,7 @@ test('six distinct stages support moving cards and filtering issues', async ({ p
   await issue.click();
   await expect(page.getByLabel('Stage', { exact: true })).toHaveValue('tested');
   await page.getByLabel('Stage', { exact: true }).selectOption('verified');
-  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await page.getByRole('button', { name: 'Close panel' }).click();
   await page.getByLabel('Filter by stage').selectOption('verified');
   await expect(page.locator('.lane h2')).toHaveText(['Passed in package']);
   await expect(issue).toBeVisible();
@@ -269,7 +277,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(host);
   await page.getByRole('button', { name: 'New issue' }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
   expect((await dialog.boundingBox())!.width).toBeGreaterThan(640);
   await page.getByLabel('Title', { exact: true }).fill('Screenshot from clipboard');
   const body = page.getByLabel('Description', { exact: true });
@@ -298,10 +306,10 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await expect(dialog.getByAltText('Issue attachment')).toHaveCount(2);
   await page.setViewportSize({ width: 390, height: 844 });
   const box = (await dialog.boundingBox())!;
-  expect(box.width).toBeCloseTo(346);
-  expect(box.height).toBeGreaterThan(800);
+  expect(box.width).toBeCloseTo(390);
+  expect(box.height).toBeCloseTo(844 - box.y);
   await dialog.evaluate((el) => (el.scrollTop = el.scrollHeight));
-  await expect(page.getByRole('button', { name: 'Close dialog' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Close panel' })).toBeInViewport();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
@@ -320,7 +328,11 @@ test('drop screenshots into questions, replies and both message rooms', async ({
   await expect(question.getByAltText('Reply attachment')).toBeVisible();
   await page.getByRole('button', { name: /join workspace.*choose/i }).click();
   await page.getByLabel('Worker handle').fill('tester');
-  await page.getByRole('dialog').getByRole('button', { name: 'Join workspace' }).click();
+  await page
+    .locator('lab-task-dialog')
+    .getByRole('region')
+    .getByRole('button', { name: 'Join workspace' })
+    .click();
   await page.getByRole('link', { name: 'Messages', exact: true }).click();
   const project = page.getByRole('button', { name: 'Project chat' });
   await dropPicture(page.getByLabel('Message', { exact: true }));
@@ -379,7 +391,7 @@ test('issue details show source discussion, references and screenshots', async (
     }),
   );
   await page.goto(host + '/?issue=DOC-3');
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
   await expect(dialog.getByRole('link', { name: 'Open issue on GitHub' })).toHaveAttribute(
     'href',
     'https://github.com/example/docs/issues/3',
@@ -413,7 +425,7 @@ test('long evidence and full-width issue notes share one reading flow', async ({
     ).toBe(true);
   }
   await page.goto(host + '/?issue=' + id);
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
   await dialog.getByText('Evidence and similar issues', { exact: true }).click();
   for (const width of [1360, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 920 });
@@ -450,15 +462,16 @@ test('right drawer allows one-click issue switching, board controls and keyboard
   await page.goto(host);
   const first = page.getByRole('button', { name: /DOC-1.*Make the search/ });
   const other = page.getByRole('button', { name: /DOC-3.*Group related/ });
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
   await first.click();
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate((el) => el.matches(':modal'))).toBe(false);
   const view = page.viewportSize()!;
   const rect = (await dialog.boundingBox())!;
   expect(rect.x + rect.width).toBeCloseTo(view.width);
-  expect(rect.y).toBe(0);
-  expect(rect.height).toBe(view.height);
+  const header = (await page.locator('.topbar').boundingBox())!;
+  expect(rect.y).toBeCloseTo(header.y + header.height);
+  expect(rect.y + rect.height).toBeCloseTo(view.height);
   await page.mouse.move(rect.x + 12, rect.height / 2);
   await page.mouse.down();
   await page.mouse.move(rect.x - 12, rect.height / 2);
@@ -488,9 +501,9 @@ test('right drawer allows one-click issue switching, board controls and keyboard
   await page.getByRole('button', { name: 'New issue' }).click();
   await expect(dialog).toBeVisible();
   const phone = (await dialog.boundingBox())!;
-  expect(phone.x).toBeGreaterThanOrEqual(44);
+  expect(phone.x).toBe(0);
   expect(phone.x + phone.width).toBeCloseTo(390);
-  await page.mouse.click(10, 420);
+  await page.getByRole('button', { name: 'Toggle navigation' }).click();
   await expect(dialog).toHaveCount(0);
 });
 test('classic and Angular boards share their light and dark colors', async ({
@@ -519,4 +532,32 @@ test('classic and Angular boards share their light and dark colors', async ({
       await expect(page.locator(selector).first()).toHaveCSS('background-color', expected);
     }
   }
+});
+test('issue content never covers the board or workspace header', async ({ page, host }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto(host + '/?issue=DOC-3');
+  const panel = page.getByRole('region', { name: 'Group related articles by topic' });
+  await expect(panel).toBeVisible();
+  for (const width of [1440, 1159, 1024, 900, 820, 720, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const right = (await panel.boundingBox())!;
+    const header = (await page.locator('.topbar').boundingBox())!;
+    expect(right.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+    expect(right.x + right.width).toBeCloseTo(width);
+    const board = page.locator('lab-task-board');
+    const split = header.width > 760;
+    if (split) {
+      await expect(board).toBeVisible();
+      const left = (await board.locator('.page-title').boundingBox())!;
+      expect(left.x + left.width).toBeLessThanOrEqual(right.x + 1);
+    } else {
+      await expect(board).toBeHidden();
+      expect(right.width).toBeGreaterThanOrEqual(width - header.x - 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  }
+  await panel.getByRole('button', { name: /Close/ }).click();
+  await expect(page.getByRole('heading', { name: 'Issue board' })).toBeVisible();
 });
