@@ -214,10 +214,7 @@ def run(board: Board | RemoteBoard, args) -> int:
     elif args.command == "sync-records":
         print(board.refresh_records()["commit"])
     elif args.command == "stats":
-        counts: dict = {}
-        for item in board.items().values():
-            name = item.get("record_label") or {"github": "GitHub issues", "manual": "Board entries"}.get(item["source"], "Source gone")
-            counts.setdefault(name, dict.fromkeys(STATUSES, 0))[item["status"]] += 1
+        counts = board.stats()
         print(f"{'':<34}" + "".join(f"{status:>10}" for status in STATUSES))
         for name, row in counts.items():
             print(f"{name:<34.34}" + "".join(f"{row[status]:>10}" for status in STATUSES))

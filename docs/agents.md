@@ -101,7 +101,9 @@ Before creating an issue, call `similar_issues` with the project and proposed `t
 
 Pass the existing `bundle` ID to `create_issue` when filing a repeat report. When two existing issues describe the same problem, use `create_bundle` with a title and optional description, then pass the bundle ID and both issue IDs to `update_issue`. Set `bundle` to null to remove membership.
 
-`list_bundles` returns the `addressed` and `total` issue counts for each bundle. Fixed, tested, verified and closed issues count as addressed. Pass `bundle` to `list_issues` to see its members. Use `edit_bundle` to change the title or description and `delete_bundle` to clear the bundle and its memberships.
+`list_bundles` returns the `addressed` and `total` issue counts for each bundle. Fixed, tested, verified and closed issues count as addressed. Use `edit_bundle` to change the title or description and `delete_bundle` to clear the bundle and its memberships.
+
+`list_issues` combines `status`, `open_only`, `search`, `source`, `type`, `area`, `priority`, `bundle`, `claimed_by` and `tag` filters before applying `limit`. Use priority `0` for issues without a priority, or `"-"` as the bundle or worker filter for unbundled or unclaimed issues. The `total` counts all matches before limiting. `stats` takes a project slug and returns `counts` keyed by CLI source label, with a count for every status in each row.
 
 ### Questions for the owner
 

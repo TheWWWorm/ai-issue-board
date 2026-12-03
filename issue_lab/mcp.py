@@ -107,7 +107,13 @@ TOOLS = [
     ("projects", "List the projects on this host with their slugs and open question counts.", schema()),
     ("list_issues", "List issues of one project, most urgent first.",
      schema(["project"], project=PROJECT, status={"enum": list(STATUSES)}, search={"type": "string", "description": "words that must all appear"},
-            bundle=BUNDLE, open_only={"type": "boolean"}, limit=I)),
+            source={"type": "string", "description": "Source kind or record ID."},
+            type={"enum": list(TYPES)}, area={"type": "string", "description": "Case-insensitive area substring."},
+            priority={**UPDATE_FIELDS["priority"], "description": "Use 0 for no priority."},
+            bundle={**BUNDLE, "description": "Bundle ID from list_bundles, or '-' for unbundled issues."},
+            claimed_by={"type": "string", "description": "Worker handle, or '-' for unclaimed issues."},
+            tag={"type": "string", "description": "Exact tag."}, open_only={"type": "boolean"}, limit=I)),
+    ("stats", "Count issues by source label and status for one project.", schema(["project"], project=PROJECT)),
     ("get_issue", "Full issue with notes, attachment URLs, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("similar_issues", "Find likely duplicates by issue ID or proposed title. Returns scores and bundle membership.",
      SIMILAR_SCHEMA),
@@ -157,7 +163,7 @@ for _name, _text, _schema in TOOLS:
     _schema["properties"]["worker"] = WORKER
 
 
-READ_PROJECT_TOOLS = {"list_issues", "get_issue", "similar_issues", "list_bundles",
+READ_PROJECT_TOOLS = {"list_issues", "stats", "get_issue", "similar_issues", "list_bundles",
                       "list_questions", "get_question", "wait_for_answer", "fetch_attachment"}
 TOOL_SCHEMAS = {name: spec for name, _, spec in TOOLS}
 
@@ -316,14 +322,17 @@ class Endpoint:
                 return fetch_attachment(board, a["project"], a["file"])
             ref = board.store_attachment(a["name"], a["data"])
             return attachment(a["project"], ref)
-        if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "list_issues", "get_issue",
+        if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "list_issues", "stats", "get_issue",
                     "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
             project = a.pop("project")
             board, team = ws.resolve(project)
             if name == "list_issues":
-                found = board.select(a.get("status"), bundle=a.get("bundle"), text=a.get("search"),
-                                     open_only=bool(a.get("open_only")))
+                filters = {field: a[field] for field in
+                           ("status", "source", "type", "area", "priority", "bundle", "claimed_by", "tag") if field in a}
+                found = board.select(**filters, text=a.get("search"), open_only=bool(a.get("open_only")))
                 return {"issues": [board.light(i) for i in found[:int(a.get("limit") or 50)]], "total": len(found)}
+            if name == "stats":
+                return {"counts": board.stats()}
             if name == "get_issue":
                 return issue_view(board.item(a["id"]), project)
             me = self.member(worker)

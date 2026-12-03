@@ -98,8 +98,11 @@ class PrivateHost(unittest.TestCase):
         self.assertEqual(self.mcp("projects")[0], 401)
         projects = self.mcp("projects", worker="reader")[1]["result"]["structuredContent"]["projects"]
         self.assertEqual([p["slug"] for p in projects], ["side"])
+        stats = self.mcp("stats", {"project": "side"}, worker="reader")[1]["result"]
+        self.assertIn("counts", stats["structuredContent"])
         for tool, args in [
             ("get_issue", {"project": "main", "id": "TASK-1"}),
+            ("stats", {"project": "main"}),
             ("update_issue", {"project": "side", "id": "TASK-1", "status": "resolved"}),
             ("read_messages", {}),
         ]:

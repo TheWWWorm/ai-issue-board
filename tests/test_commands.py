@@ -11,7 +11,7 @@ from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from issue_lab.boardlib import Board, BoardError
+from issue_lab.boardlib import STATUSES, Board, BoardError
 from issue_lab.cli import main
 from issue_lab.server import make_server
 
@@ -226,13 +226,57 @@ class McpEndpoint(Host):
         self.assertEqual((code, answer["result"]["protocolVersion"]), (200, "2025-06-18"))
         self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
         names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
-        self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
+        self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues", "stats"} <= names)
         self.assertTrue({"add_issue_link", "remove_issue_link", "upload_attachment", "fetch_attachment",
                          "attach_issue_files"} <= names)
         self.assertTrue({"similar_issues", "list_bundles", "create_bundle", "edit_bundle", "delete_bundle"} <= names)
         self.assertTrue({"ask_question", "list_questions", "get_question", "wait_for_answer", "reply_question", "note_question",
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
         self.assertEqual(self.call("/mcp")[0], 405)
+
+    def test_list_issues_filters_and_stats(self):
+        project = "hub"
+        bundle = self.board.add_bundle("Renderer work")["id"]
+        second = self.board.add_manual("Fix the renderer", kind="bug", area="Graphics",
+                                       priority=2, bundle=bundle)["id"]
+        self.board.set_item(second, tags=["regression"], status="active")
+        self.tool("claim_issue", worker="mac-claude", project=project, id=second)
+        closed = self.board.add_manual("Retire the renderer")["id"]
+        self.board.set_item(closed, status="closed")
+        self.board.cache_dir.mkdir(parents=True, exist_ok=True)
+        issue = {"number": 7, "state": "open", "url": "https://example.test/issues/7",
+                 "title": "Imported issue", "created": "", "updated": "", "closed": "",
+                 "author": "owner", "comments": 0, "state_reason": "", "labels": [], "body": "", "thread": []}
+        (self.board.cache_dir / "github.json").write_text(json.dumps({"issues": [issue]}), encoding="utf-8")
+
+        for filters, expected in [
+            ({"source": "GITHUB"}, {"GH-7"}),
+            ({"type": "bug"}, {second}),
+            ({"area": "graphic"}, {second}),
+            ({"priority": 2}, {second}),
+            ({"bundle": bundle}, {second}),
+            ({"claimed_by": "mac-claude"}, {second}),
+            ({"tag": "regression"}, {second}),
+            ({"tag": "regress"}, set()),
+            ({"priority": 0}, {"GH-7", "TASK-1", closed}),
+            ({"bundle": "-"}, {"GH-7", "TASK-1", closed}),
+            ({"claimed_by": "-"}, {"GH-7", "TASK-1", closed}),
+            ({"source": "manual", "priority": 0, "bundle": "-", "claimed_by": "-",
+              "search": "renderer", "open_only": True}, {"TASK-1"}),
+        ]:
+            with self.subTest(filters=filters):
+                result = self.tool("list_issues", project=project, **filters)["structuredContent"]
+                self.assertEqual({row["id"] for row in result["issues"]}, expected)
+                self.assertEqual(result["total"], len(expected))
+        limited = self.tool("list_issues", project=project, source="manual", limit=1)["structuredContent"]
+        self.assertEqual(([row["id"] for row in limited["issues"]], limited["total"]), ([second], 3))
+
+        empty = dict.fromkeys(STATUSES, 0)
+        stats = self.tool("stats", project=project)["structuredContent"]
+        self.assertEqual(stats["counts"], {
+            "Board entries": {**empty, "new": 1, "active": 1, "closed": 1},
+            "GitHub issues": {**empty, "new": 1},
+        })
 
     def test_agents_hand_off_work_through_tools(self):
         self.tool("workers", worker="mac-claude")  # reading does not register

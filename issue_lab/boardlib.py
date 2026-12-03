@@ -685,7 +685,15 @@ class Board:
                 scored.append({"id": other["id"], "score": round(score, 2)})
         return sorted(scored, key=lambda row: -row["score"])[:limit]
 
-    def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False):
+    def stats(self):
+        counts = {}
+        for item in self.items().values():
+            name = item.get("record_label") or {"github": "GitHub issues", "manual": "Board entries"}.get(item["source"], "Source gone")
+            counts.setdefault(name, dict.fromkeys(STATUSES, 0))[item["status"]] += 1
+        return counts
+
+    def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False,
+               *, type=None, claimed_by=None, tag=None):
         """Entries matching every given filter, most urgent first."""
         out = []
         status = canon_status(status)
@@ -696,11 +704,17 @@ class Board:
                 continue
             if source and source.lower() not in (item["source"], (item.get("record") or "").lower()):
                 continue
-            if bundle and item["bundle"] != bundle:
+            if bundle and item["bundle"] != (None if bundle == "-" else bundle):
                 continue
             if area and area.lower() not in item["area"].lower():
                 continue
-            if priority and item["priority"] != priority:
+            if priority is not None and (item["priority"] or 0) != priority:
+                continue
+            if type and item["type"] != type:
+                continue
+            if claimed_by and item["worker"] != ("" if claimed_by == "-" else claimed_by):
+                continue
+            if tag and tag not in item["tags"]:
                 continue
             if text and not all(word in f"{item['id']} {item['title']} {item['area']}".lower()
                                 for word in text.lower().split()):
