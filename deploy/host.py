@@ -43,7 +43,7 @@ SERVICES = (HOST_LABEL, UPDATE_LABEL, BONJOUR_LABEL)
 LAUNCH = Path.home() / "Library" / "LaunchAgents"
 DAEMONS = Path("/Library/LaunchDaemons")
 DEFAULTS = {"repository": "https://github.com/TheWWWorm/ai-issue-board.git", "branch": "main", "port": 8793,
-            "listen": "0.0.0.0", "interval_minutes": 10, "browser_tests": False, "keep_releases": 3}
+            "listen": "0.0.0.0", "interval_minutes": 10, "browser_tests": False, "keep_releases": 3, "allow_networks": []}
 
 
 def log(message: str) -> None:
@@ -330,6 +330,8 @@ def services(host: Host, cfg: dict) -> list:
     py, token = cfg["python"], host.home / "token"
     serve = [py, host.current / "board.py", "--project", host.data / "hub", "serve", "--host", cfg["listen"],
              "--port", cfg["port"], "--workspace", host.data / "workspace", "--token-file", token]
+    for network in cfg.get("allow_networks", []):
+        serve += ["--allow-network", network]
     update = [py, host.home / "bin" / "host.py", "--home", host.home, "update"]
     # Shows up as "AI Issue Board" in Bonjour browsers; _aiboard is a subtype agents can look for.
     bonjour = ["/usr/bin/dns-sd", "-R", cfg.get("name", "AI Issue Board"), "_http._tcp,_aiboard", "local", cfg["port"],
@@ -355,6 +357,8 @@ def install(host: Host, args) -> int:
     for key in ("repository", "branch", "port", "listen", "interval_minutes"):
         if getattr(args, key, None) is not None:
             cfg[key] = getattr(args, key)
+    if args.allow_network is not None:
+        cfg["allow_networks"] = [n for n in args.allow_network if n]  # --allow-network "" clears the list
     cfg["python"], cfg["node_bin"] = find_python(), find_node()
     host.home.mkdir(parents=True, exist_ok=True)
     host.save(host.config_path, cfg)
@@ -462,6 +466,8 @@ def main(argv=None) -> int:
     inst.add_argument("--port", type=int)
     inst.add_argument("--listen", help="address to bind; 0.0.0.0 for the local network, 127.0.0.1 for this Mac only")
     inst.add_argument("--interval-minutes", type=float)
+    inst.add_argument("--allow-network", action="append", metavar="CIDR",
+                      help='devices on this network connect without the token (repeatable; "" clears)')
     inst.add_argument("--seed", help="local checkout to fetch the first release from (for commits not pushed yet)")
     inst.add_argument("--seed-ref", default="HEAD")
     inst.add_argument("--ref", help="commit or ref to deploy first")

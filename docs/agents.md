@@ -97,4 +97,4 @@ States are queued, accepted, done, failed and cancelled. Retrying a send with th
 
 ## Network hosts
 
-A host started with `serve --host 0.0.0.0 --token-file FILE` accepts other machines that present the token. Pass `team --token` or set `BOARD_TOKEN` (or `BOARD_TOKEN_FILE`). See [hosting](hosting.md).
+A host started with `serve --host 0.0.0.0 --token-file FILE` accepts other machines that present the token. `--allow-network CIDR` also admits devices on that network that address the host by IP or `.local` name. Pass `team --token` or set `BOARD_TOKEN` (or `BOARD_TOKEN_FILE`). See [hosting](hosting.md).

@@ -69,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
     board: Board
     hosts: set[str]
     token: str | None = None
+    networks: tuple = ()
     server_version = "IssueBoard/1"
 
     def log_message(self, *args):  # quiet: the board is a background tool
@@ -104,15 +105,35 @@ class Handler(BaseHTTPRequestHandler):
                 return urllib.parse.unquote(value)
         return ""
 
+    def trusted_network(self) -> bool:
+        """A device on an allowed network that addresses this host by IP or .local name.
+
+        Other host names still need the token: a DNS-rebinding page arrives from a trusted
+        device but carries the attacker's own domain in Host."""
+        try:
+            client = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return False
+        if getattr(client, "ipv4_mapped", None):
+            client = client.ipv4_mapped
+        if not any(client in network for network in self.networks):
+            return False
+        name = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return name.endswith(".local") or name == "localhost"
+
     def authorized(self) -> bool:
-        if self.local():
+        if self.local() or self.trusted_network():
             return True
         return bool(self.token) and hmac.compare_digest(self.presented_token().encode(), self.token.encode())
 
     def allowed(self, write: bool) -> bool:
         """Refuse other hosts (DNS rebinding), cross-site writes and, on the network, missing tokens."""
         host = self.headers.get("Host", "")
-        if not self.token and host not in self.hosts:
+        if not (self.token or self.networks) and host not in self.hosts:
             return False
         origin = self.headers.get("Origin")
         if origin and urllib.parse.urlsplit(origin).netloc != host:
@@ -376,13 +397,20 @@ def loopback(host: str) -> bool:
 
 
 def make_server(board: Board, port: int = 8791, workspace=None, additional=(), host: str = "127.0.0.1",
-                token: str | None = None) -> ThreadingHTTPServer:
-    """Bound to this machine by default. A network address needs a token. Port 0 picks a free port (tests)."""
-    if not loopback(host) and not token:
-        raise BoardError("Serving beyond this machine needs an access token (--token-file)")
+                token: str | None = None, networks=()) -> ThreadingHTTPServer:
+    """Bound to this machine by default. A network address needs a token or trusted networks.
+    Port 0 picks a free port (tests)."""
+    try:
+        networks = tuple(ipaddress.ip_network(n, strict=False) for n in networks)
+    except ValueError as error:
+        raise BoardError(f"Invalid network: {error}") from error
+    if any(n.prefixlen == 0 for n in networks):
+        raise BoardError("Trust a specific network such as 192.168.0.0/24, not every address")
+    if not loopback(host) and not token and not networks:
+        raise BoardError("Serving beyond this machine needs an access token (--token-file) or --allow-network")
     if token is not None and len(token) < 16:
         raise BoardError("Use an access token of at least 16 characters")
-    attrs = {"workspace": Workspace(board, workspace, additional), "token": token}
+    attrs = {"workspace": Workspace(board, workspace, additional), "token": token, "networks": networks}
     server = ThreadingHTTPServer((host, port), type("BoardHandler", (Handler,), attrs))
     server.daemon_threads = True
     actual = server.server_address[1]
@@ -391,8 +419,8 @@ def make_server(board: Board, port: int = 8791, workspace=None, additional=(), h
 
 
 def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=None, additional=(),
-          host: str = "127.0.0.1", token: str | None = None) -> None:
-    server = make_server(board, port, workspace, additional, host, token)
+          host: str = "127.0.0.1", token: str | None = None, networks=()) -> None:
+    server = make_server(board, port, workspace, additional, host, token, networks)
 
     def keep_synced(board):
         first = True
@@ -414,7 +442,9 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
             threading.Thread(target=keep_synced, args=(project_board,), daemon=True).start()
     print(f"Issue board: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C stops it)", flush=True)
     if not loopback(host):
-        print(f"Network: listening on {host}:{server.server_address[1]}; other machines sign in with the access token", flush=True)
+        trusted = ", ".join(map(str, server.RequestHandlerClass.networks))
+        print(f"Network: listening on {host}:{server.server_address[1]}; "
+              + (f"open to {trusted} by IP or .local name; " if trusted else "") + "others need the access token", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
 

@@ -74,7 +74,19 @@ python3.12 ~/AIBoard/bin/host.py uninstall         # removes services, keeps ~/A
 
 `bin/host.py` is a copy taken at install time, so a new release cannot change the updater that judges it. Run `install` again from a newer checkout to upgrade the updater.
 
+## Trusted network
+
+Devices on a network you trust can skip the token:
+
+```sh
+python3.12 ~/AIBoard/bin/host.py install --allow-network 192.168.0.0/24
+```
+
+They must address the host by IP address or `.local` name, for example `Deniss-Mac-mini.local`. Any other host name still needs the token. That blocks DNS rebinding, where a web page re-points its own domain at the host to reach it from a trusted device's browser. Every device on that network, including guests and smart devices, can then read and change the boards and send commands to agents. Use it on a network where you know every device, and keep listener `--allow-from` lists short. Run `install --allow-network ""` to require the token again. Machines on other networks, such as a VPN, still use the token.
+
 ## Connecting other machines
+
+With a trusted network, leave out the token parts below.
 
 **People** open `http://Deniss-Mac-mini.local:8793/` in a browser and enter the token once. The browser keeps a cookie for a year. Nothing needs to be installed.
 

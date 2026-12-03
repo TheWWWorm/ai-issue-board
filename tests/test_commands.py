@@ -243,3 +243,39 @@ class McpEndpoint(Host):
         remote = {"Host": "deniss-mac-mini.local:1"}
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
+
+
+class TrustedNetwork(Host):
+    """Tests connect from 127.0.0.1, so trusting 127.0.0.0/8 stands in for the LAN."""
+    token = TOKEN
+
+    def setUp(self):
+        super().setUp()
+        self.server_networks = make_server(self.board, 0, self.root / "workspace2", token=None, networks=["127.0.0.0/8"])
+        threading.Thread(target=self.server_networks.serve_forever, daemon=True).start()
+        self.addCleanup(self.server_networks.server_close)
+        self.addCleanup(self.server_networks.shutdown)
+        self.url = f"http://127.0.0.1:{self.server_networks.server_port}"
+
+    def test_ip_and_local_names_need_no_token(self):
+        for name in ("deniss-mac-mini.local:8793", "192.168.0.133:8793", "[fe80::1]:8793"):
+            self.assertEqual(self.call("/api/board", headers={"Host": name})[0], 200, name)
+        self.assertEqual(self.call("/mcp?worker=lan", {"jsonrpc": "2.0", "id": 1, "method": "ping"},
+                                   headers={"Host": "deniss-mac-mini.local:8793"})[0], 200)
+
+    def test_rebound_domain_names_are_refused(self):
+        self.assertEqual(self.call("/api/board", headers={"Host": "rebind.attacker.example:8793"})[0], 401)
+        self.assertEqual(self.call("/api/items", {"title": "x"}, headers={"Host": "192.168.0.133:8793",
+                                                                          "Origin": "http://rebind.attacker.example:8793"})[0], 403)
+
+    def test_networks_are_validated(self):
+        with self.assertRaises(BoardError):
+            make_server(self.board, 0, self.root / "w3", host="0.0.0.0", networks=["0.0.0.0/0"])
+        with self.assertRaises(BoardError):
+            make_server(self.board, 0, self.root / "w3", host="0.0.0.0", networks=["not-a-network"])
+        outside = make_server(self.board, 0, self.root / "w4", networks=["10.9.0.0/16"], token=TOKEN)
+        threading.Thread(target=outside.serve_forever, daemon=True).start()
+        self.addCleanup(outside.server_close)
+        self.addCleanup(outside.shutdown)
+        self.url = f"http://127.0.0.1:{outside.server_port}"
+        self.assertEqual(self.call("/api/board", headers={"Host": "deniss-mac-mini.local:1"})[0], 401)
