@@ -75,6 +75,21 @@ class Team:
                           DO UPDATE SET kind=excluded.kind, seen=excluded.seen""", (author, kind, utc_now()))
         return {"name": author, "kind": kind}
 
+    def touch(self, author):
+        with self.connection() as db:
+            return db.execute("UPDATE workers SET seen=? WHERE name=?", (utc_now(), author)).rowcount
+
+    def last_activity(self, author):
+        with self.connection() as db:
+            row = db.execute("SELECT seen FROM workers WHERE name=?", (author,)).fetchone()
+        return row["seen"] if row else ""
+
+    def claim(self, action, author, item, *, owner=None, claimed_at=None):
+        if not self.touch(author):
+            raise BoardError("Join this project with a worker handle first")
+        stale = (handle(owner), claimed_at, self.last_activity) if action == "release-stale" else None
+        return self.board.assign(item, author, release=action != "claim", stale=stale)
+
     def messages(self, query):
         after = int(query.get("after", ["0"])[0])
         clauses, values = ["id > ?"], [after]
@@ -122,15 +137,16 @@ class Team:
             return self.snapshot()
         if method == "GET" and parts == ["messages"]:
             return self.messages(query)
-        if method != "POST" or parts not in (["join"], ["messages"], ["claim"], ["release"]):
+        if method != "POST" or parts not in (["join"], ["messages"], ["claim"], ["release"], ["release-stale"]):
             raise BoardError("Unknown team operation")
         body = payload()
         author = handle(body.get("worker"))
         if parts == ["join"]:
             return self.register(author, body.get("kind", "agent"))
+        if parts != ["messages"]:
+            return self.claim(parts[0], author, body.get("item", ""), owner=body.get("owner"),
+                              claimed_at=body.get("claimed_at"))
         with self.connection() as db:
             if not db.execute("UPDATE workers SET seen=? WHERE name=?", (utc_now(), author)).rowcount:
                 raise BoardError("Join this project with a worker handle first")
-            if parts == ["messages"]:
-                return self.post(db, author, body)
-        return self.board.assign(body.get("item", ""), author, release=parts == ["release"])
+            return self.post(db, author, body)

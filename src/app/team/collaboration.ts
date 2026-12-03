@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
-import { Message } from '../models';
+import { labels, Message, Task } from '../models';
 import { References } from '../references';
 import { Store } from '../store';
 import { Attachments } from '../tasks/attachments';
@@ -82,11 +82,50 @@ export class Collaboration {
       this.store.report(error);
     }
   }
-  readonly workers = computed(() =>
-    this.store
-      .team()
-      .workers.map((w) => ({ ...w, tasks: this.store.items().filter((t) => t.worker === w.name) })),
-  );
+  readonly labels = labels;
+  readonly workers = computed(() => {
+    const now = Date.now();
+    const staleAfter = (this.store.board()?.meta.claim_stale_seconds ?? Infinity) * 1000;
+    return this.store.team().workers.map((worker) => {
+      const seen = worker.seen.includes(' ') ? worker.seen.replace(' ', 'T') + 'Z' : worker.seen;
+      const lastActive = Date.parse(seen);
+      const tasks = this.store.items().filter((task) => task.worker === worker.name);
+      return {
+        ...worker,
+        seen,
+        slots: new Set(tasks.map((task) => task.bundle ? 'bundle:' + task.bundle : task.id)).size,
+        tasks: tasks.map((task) => {
+          const claimed = Date.parse(task.claimed_at);
+          return {
+            ...task,
+            age: Number.isFinite(claimed) ? this.claimAge(Math.max(0, now - claimed)) : '',
+            stale: now - Math.max(claimed, lastActive || 0) >= staleAfter,
+          };
+        }),
+      };
+    });
+  });
+  private claimAge(milliseconds: number) {
+    const minutes = Math.floor(milliseconds / 60000);
+    if (minutes < 1) return 'less than a minute';
+    if (minutes < 60) return minutes + ' min';
+    if (minutes < 1440) return Math.floor(minutes / 60) + ' hr';
+    return Math.floor(minutes / 1440) + ' days';
+  }
+  async releaseStale(task: Task) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.store.change('POST', 'team/release-stale', {
+        item: task.id,
+        worker: this.store.actor(),
+        owner: task.worker,
+        claimed_at: task.claimed_at,
+      });
+    } finally {
+      this.busy = false;
+    }
+  }
   text = '';
   recipient = '';
   item = '';

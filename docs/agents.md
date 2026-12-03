@@ -15,7 +15,7 @@ python board.py team --worker writer release DOC-1
 
 Poll using the greatest processed message ID as `--after`. Responses are ordered by increasing ID, with up to 200 messages. Continue until the page is empty. Use `--before ID` for the preceding page. Retrying the same message with the same author and request ID returns the original message. Reusing the key with different text, recipient or issue returns HTTP 409. `team status` returns the directory and the latest 100 messages.
 
-Claims persist across restarts. Repeating your own claim or release is safe. A competing claim or release returns HTTP 409. Reclaim an abandoned worker's tasks through the trusted team's handoff process. Worker handles are attribution labels and every team member can assume one.
+Claims persist across restarts. Repeating your own claim or release is safe. A competing claim or release returns HTTP 409. Claim one issue at a time. At the project claim limit, release a claim slot before taking another. Use the Workers page or the stale release endpoint to free an abandoned claim. Both release operations return the current workflow stage in `status` and preserve it. Worker handles are attribution labels and every team member can assume one.
 
 ## Multiple projects and workspace messages
 
@@ -44,6 +44,7 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | Upload evidence | POST /api/images | Base64 data; attach returned file through /api/items/ID/images with files and by |
 | Register a worker | POST /api/team/join | worker and kind |
 | Claim or release | POST /api/team/claim or /api/team/release | worker and item |
+| Release a stale claim | POST /api/team/release-stale | worker, item, owner and claimed_at from the issue |
 | Read or send messages | GET or POST /api/team/messages | GET accepts after, before, recipient and item. POST takes worker, text or images, with optional recipient, item and request_id |
 | Recent project events | GET /api/activity | Latest 200 events |
 | Ask an owner | POST /api/questions | title, context, items, options, images and by |
@@ -93,7 +94,7 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 ## MCP tools
 
-A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
+A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `release_stale_claim`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
 ### Similar issues and bundles
 

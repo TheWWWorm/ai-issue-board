@@ -29,12 +29,24 @@
         </div>
         <p class="seen">Last active {{ w.seen | date: 'short' }}</p>
         <h3>
-          Claimed issues <span class="badge">{{ w.tasks.length }}</span>
+          Claim slots <span class="badge">{{ w.slots }} / {{ store.board()?.meta?.claim_limit }}</span>
         </h3>
         @for (t of w.tasks; track t.id) {
           <button class="task-link" (click)="store.open(t.id)">
             <span class="code">{{ t.id }}</span>{{ t.title }}
           </button>
+          <p class="claim-info">
+            {{ labels[t.status] }} · Claim age {{ t.age || 'unknown' }}
+            @if (t.stale) {
+              · Stale claim
+            }
+          </p>
+          @if (t.stale && store.joined() && w.name !== store.actor()) {
+            <button type="button" [disabled]="busy" (click)="releaseStale(t)"
+              [attr.aria-label]="'Release stale claim on ' + t.id">
+              Release stale claim
+            </button>
+          }
         } @empty {
           <p class="muted">No current claims.</p>
         }

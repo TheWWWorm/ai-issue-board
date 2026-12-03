@@ -308,10 +308,13 @@ class Decisions(BoardCase):
 
         finding = self.by_title("Guests see a stale clock")
         self.board.set_item(finding["id"], status="active")
+        self.board.assign(finding["id"], "agent")
         self.assertEqual(self.board.item(finding["id"])["status"], "active")
         (self.root / "audit-2026-11-10.md").write_text(
             AUDIT.replace("### P3 Guests see", "### Fixed P3 Guests see"), encoding="utf-8")
         self.assertEqual(self.board.item(finding["id"])["status"], "fixed")  # same entry, now fixed at the source
+        self.assertEqual(self.board.assign(finding["id"], "agent", release=True)["status"], "fixed")
+        self.assertEqual(self.board.item(finding["id"])["status"], "fixed")
 
         self.board.set_item("GH-10", status="resolved")
         self.board.set_item("GH-10", status="auto")

@@ -7,6 +7,7 @@ export interface Task {
   source: string;
   area: string;
   worker?: string;
+  claimed_at: string;
   bundle: string | null;
   tags: string[];
   notes_count: number;
@@ -66,6 +67,8 @@ export interface Snapshot {
     project: string;
     repo: string;
     statuses: string[];
+    claim_limit: number;
+    claim_stale_seconds: number;
     types: string[];
     stale_server: boolean;
     sync_error: string;

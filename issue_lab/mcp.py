@@ -138,9 +138,11 @@ TOOLS = [
      "Title, body, type and area are editable on manual issues. Returns changed values or a refusal for each ID.",
      UPDATE_SCHEMA),
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
-    ("claim_issue", "Reserve an issue for yourself. Fails if another worker holds it.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
-    ("release_issue", "Give up your claim on an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("claim_issue", "Reserve one issue for yourself, subject to the worker claim limit.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("release_issue", "Give up your claim on an issue and keep its workflow stage.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     *QUESTION_TOOLS,
+    ("release_stale_claim", "Release an idle claim and keep its workflow stage. Use the current worker and claimed_at from the issue.",
+     schema(["project", "id", "owner", "claimed_at"], project=PROJECT, id=ISSUE, owner=S, claimed_at=S)),
     ("send_message", "Post to workspace chat, optionally addressed to a worker or about an issue (project-slug/ID).",
      schema(["text"], text=S, to=S, item=S)),
     ("read_messages", "Read workspace chat after a message ID (0 for the start).", schema(after=I, to=S)),
@@ -323,7 +325,7 @@ class Endpoint:
             ref = board.store_attachment(a["name"], a["data"])
             return attachment(a["project"], ref)
         if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "list_issues", "stats", "get_issue",
-                    "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
+                    "create_issue", "update_issue", "add_note", "claim_issue", "release_issue", "release_stale_claim"):
             project = a.pop("project")
             board, team = ws.resolve(project)
             if name == "list_issues":
@@ -336,6 +338,9 @@ class Endpoint:
             if name == "get_issue":
                 return issue_view(board.item(a["id"]), project)
             me = self.member(worker)
+            ws.admit(team, me)
+            if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "create_issue", "update_issue", "add_note"):
+                team.touch(me)
             if name in ("add_issue_link", "remove_issue_link"):
                 url, title = a["url"], a.get("title", "")
                 if not isinstance(url, str) or not isinstance(title, str):
@@ -353,8 +358,8 @@ class Endpoint:
                 return update_issues(board, a, me)
             if name == "add_note":
                 return board.light(board.add_note(a["id"], a.get("text", ""), me, a.get("attachments")))
-            ws.admit(team, me)
-            return board.assign(a["id"], me, release=name == "release_issue")
+            action = {"claim_issue": "claim", "release_issue": "release", "release_stale_claim": "release-stale"}[name]
+            return team.claim(action, me, a["id"], owner=a.get("owner"), claimed_at=a.get("claimed_at"))
         if name == "read_messages":
             query = {"after": [str(a.get("after", 0))]}
             if a.get("to"):
@@ -382,7 +387,7 @@ class Endpoint:
         return commands.transition(a["id"], body, action)
 
     def call_bundle(self, name, a, worker):
-        board, _ = self.workspace.resolve(a["project"])
+        board, team = self.workspace.resolve(a["project"])
         if name == "list_bundles":
             counts = {}
             for item in board.items().values():
@@ -393,7 +398,9 @@ class Endpoint:
                 total, addressed = counts.get(bundle["id"], (0, 0))
                 bundles.append({**bundle, "total": total, "addressed": addressed})
             return {"bundles": bundles}
-        self.member(worker)
+        me = self.member(worker)
+        self.workspace.admit(team, me)
+        team.touch(me)
         if name == "create_bundle":
             return board.add_bundle(a["title"], a.get("description", ""), a.get("id", ""))
         if name == "edit_bundle":
@@ -402,7 +409,7 @@ class Endpoint:
         return {"id": a["id"], "deleted": True}
 
     def call_question(self, name, a, worker):
-        board, _ = self.workspace.resolve(a["project"])
+        board, team = self.workspace.resolve(a["project"])
         if name == "list_questions":
             state = a.get("state", "")
             if state and state not in QUESTION_STATES:
@@ -428,6 +435,8 @@ class Endpoint:
                     return {"question": None}
                 time.sleep(min(remaining, 0.5))
         me = self.member(worker)
+        self.workspace.admit(team, me)
+        team.touch(me)
         if name == "ask_question":
             return board.ask(a["title"], context=a.get("context", ""), items=a.get("items", []),
                              links=[{"url": url} for url in a.get("links", [])], options=a.get("options", []),

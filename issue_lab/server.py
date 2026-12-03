@@ -353,6 +353,10 @@ class Handler(BaseHTTPRequestHandler):
         if not parts or parts[0] != "api":
             return self.json({"error": "not found"}, 404)
         rest = parts[1:]
+        if method != "GET" and rest[:1] in (["items"], ["questions"], ["bundles"]):
+            worker = self.actor(self.headers.get("X-Board-Worker", ""))
+            if worker:
+                self.team.touch(worker.lower())
         if method == "GET" and rest == ["board"]:
             snapshot = board.snapshot()
             snapshot["meta"]["project"] = next(p["name"] for p in self.workspace.projects() if p["slug"] == key)

@@ -67,6 +67,52 @@ class SharedHost(unittest.TestCase):
         self.assertEqual(self.call("team/release", {"worker":owner,"item":self.item})[0],200)
         self.assertEqual(claim(other)[0],200)
 
+    def test_claim_limit_counts_bundles_and_serializes_competing_claims(self):
+        bundle = self.board.add_bundle("Related articles")["id"]
+        bundled = [self.board.add_manual(title, bundle=bundle)["id"] for title in ("Draft", "Proof")]
+        extra = [self.board.add_manual(title)["id"] for title in ("One", "Two", "Three")]
+
+        def claim(item):
+            return self.call("team/claim", {"worker": "agent", "item": item})[0]
+
+        for item in bundled:
+            self.assertEqual(claim(item), 200)
+        with ThreadPoolExecutor(3) as pool:
+            self.assertEqual(sorted(pool.map(claim, extra)), [200, 200, 409])
+        self.assertEqual(claim(bundled[0]), 200)
+        self.assertEqual(self.call("items/" + bundled[0], {"bundle": None}, "PATCH")[0], 409)
+        self.assertEqual(self.call("bundles/" + bundle, method="DELETE")[0], 409)
+        refused = next(item for item in extra if not self.board.item(item)["worker"])
+        self.assertEqual(self.call("team/release", {"worker": "agent", "item": bundled[0]})[0], 200)
+        self.assertEqual(claim(refused), 409)
+        self.assertEqual(self.call("team/release", {"worker": "agent", "item": bundled[1]})[0], 200)
+        self.assertEqual(claim(refused), 200)
+        self.board.config_path.write_text('{"claim_limit": 4}', encoding="utf-8")
+        self.assertEqual(claim(bundled[0]), 200)
+
+    def test_stale_release_checks_activity_and_claim_identity_and_preserves_fixed(self):
+        team = Team(self.board)
+        claim = {"worker": "agent", "item": self.item}
+        self.call("team/claim", claim)
+        self.board.set_item(self.item, status="fixed")
+        old = "2026-01-01T00:00:00Z"
+        with self.board._edit() as overlay:
+            decided = overlay["items"][self.item]
+            decided.pop("claimed_at")  # Legacy claims keep their age in the original claim note.
+            decided["notes"][-1]["at"] = old
+        body = {"worker": "editor", "item": self.item, "owner": "agent", "claimed_at": old}
+
+        self.assertEqual(self.call("team/release-stale", body)[0], 409)
+        with team.connection() as db:
+            db.execute("UPDATE workers SET seen=? WHERE name='agent'", (old,))
+        self.assertEqual(self.call("team/release-stale", {**body, "owner": "editor"})[0], 409)
+        code, released = self.call("team/release-stale", body)
+        self.assertEqual((code, released["worker"], released["status"]), (200, "", "fixed"))
+        self.assertEqual(self.board.item(self.item)["notes"][-1]["text"], "Released stale claim")
+        self.assertEqual(self.call("team/claim", claim)[0], 200)
+        self.assertEqual(self.call("team/release-stale", body)[0], 409)
+        self.assertEqual(self.call("team/release", claim)[1]["status"], "fixed")
+
     def test_message_retry_cursor_recipient_and_restart(self):
         body = {"worker":"editor","recipient":"agent","item":self.item,"text":"Check the latest draft","request_id":"retry-key"}
         first = self.call("team/messages", body)

@@ -16,6 +16,10 @@
   font-size: 12px;
   margin: 12px 0 18px;
 }
+.claim-info {
+  color: var(--muted);
+  font-size: 12px;
+}
 .workers h3 {
   margin-bottom: 8px;
 }

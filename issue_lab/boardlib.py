@@ -115,6 +115,22 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def claim_time(decided):
+    if not decided.get("worker"):
+        return ""
+    return decided.get("claimed_at") or next(
+        (note["at"] for note in reversed(decided.get("notes", []))
+         if note["by"] == decided["worker"] and note["text"] == "Claimed task"), "")
+
+
+def timestamp(value):
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return (parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)).timestamp()
+    except ValueError:
+        return 0
+
+
 def norm(text: str) -> str:
     return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
@@ -631,6 +647,7 @@ class Board:
                 item["priority"] = decided["priority"]
             item["bundle"] = decided.get("bundle") if decided.get("bundle") in bundles else None
             item["worker"] = decided.get("worker", "")
+            item["claimed_at"] = claim_time(decided)
             item["tags"] = decided.get("tags", [])
             item["links"] = decided.get("links", [])
             item["notes"] = decided.get("notes", [])
@@ -661,7 +678,8 @@ class Board:
                      "via": github.get("via", ""), "sync_error": self.sync_error, "records": records,
                      "record_commit": self.record_snapshot(self.config()).get("commit", ""),
                      "stale_server": code_digest() != self.started_code,
-                     "statuses": STATUSES, "types": TYPES},
+                     "statuses": STATUSES, "types": TYPES, "claim_limit": self.claim_limit,
+                     "claim_stale_seconds": self.claim_stale_seconds},
         }
 
     def item(self, ident: str) -> dict:
@@ -787,22 +805,67 @@ class Board:
             raise BoardError(f"no entry {ident}")
         return overlay["items"].setdefault(ident, {})
 
-    def assign(self, ident: str, worker: str, release: bool = False):
-        """Check ownership and change it under the same project write lock."""
+    def _claim_setting(self, key, default):
+        value = self.config().get(key, default)
+        if type(value) is not int or value < 1:
+            raise BoardError(f"{key} must be a positive integer")
+        return value
+
+    @property
+    def claim_limit(self):
+        return self._claim_setting("claim_limit", 3)
+
+    @property
+    def claim_stale_seconds(self):
+        return self._claim_setting("claim_stale_seconds", 86400)
+
+    @staticmethod
+    def claim_slots(overlay, worker):
+        bundles = {bundle["id"] for bundle in overlay["bundles"]}
+        return {("bundle", item["bundle"]) if item.get("bundle") in bundles else ("issue", ident)
+                for ident, item in overlay["items"].items() if item.get("worker") == worker}
+
+    def check_claim_limit(self, overlay, worker, previous):
+        count = len(self.claim_slots(overlay, worker))
+        limit = self.claim_limit
+        if count > limit and count > previous:
+            raise Conflict(f"{worker} may hold at most {limit} claims (a bundle counts as one)")
+
+    def assign(self, ident: str, worker: str, release: bool = False, *, stale=None):
+        """Check the current claim and change ownership under the project write lock."""
+        if not isinstance(ident, str) or not ident:
+            raise BoardError("Specify one issue ID")
         with self._edit() as overlay:
             decided = self._decided(overlay, ident)
+            current = self.items()[ident]
             owner = decided.get("worker")
-            if owner and owner != worker:
+            now = datetime.now(timezone.utc)
+            if stale is not None:
+                expected_owner, expected_at, last_activity = stale
+                claimed_at = claim_time(decided)
+                if (owner != expected_owner or not claimed_at or claimed_at != expected_at):
+                    raise Conflict(f"The claim on {ident} changed. Refresh and try again.")
+                claimed = timestamp(claimed_at)
+                last = max(claimed, timestamp(last_activity(owner)))
+                if not claimed or now.timestamp() - last < self.claim_stale_seconds:
+                    raise Conflict(f"The claim on {ident} is still active")
+            elif owner and owner != worker:
                 raise Conflict(f"{ident} is claimed by {owner}")
+
             if release and owner:
                 decided.pop("worker")
+                decided.pop("claimed_at", None)
+                action = "Released stale claim" if stale is not None else "Released task"
             elif not release and not owner:
+                previous = len(self.claim_slots(overlay, worker))
                 decided["worker"] = worker
+                self.check_claim_limit(overlay, worker, previous)
+                decided["claimed_at"] = now.isoformat().replace("+00:00", "Z")
+                action = "Claimed task"
             else:
-                return {"item": ident, "worker": owner or ""}
-            action = "Released" if release else "Claimed"
-            decided.setdefault("notes", []).append({"text": f"{action} task", "at": utc_now(), "by": worker})
-        return {"item": ident, "worker": "" if release else worker}
+                return {"item": ident, "worker": owner or "", "status": current["status"]}
+            decided.setdefault("notes", []).append({"text": action, "at": utc_now(), "by": worker})
+        return {"item": ident, "worker": "" if release else worker, "status": current["status"]}
 
     def set_item(self, ident: str, *, actor: str = "", **changes) -> dict:
         """Change board fields. `status=None` returns the entry to its source's status."""
@@ -849,12 +912,16 @@ class Board:
                     else:
                         raise BoardError("priority must be 1 to 4")
                 elif key == "bundle":
+                    owner = decided.get("worker")
+                    previous = len(self.claim_slots(overlay, owner)) if owner else 0
                     if value in (None, ""):
                         decided.pop("bundle", None)
                     elif any(bundle["id"] == value for bundle in overlay["bundles"]):
                         decided["bundle"] = value
                     else:
                         raise BoardError(f"no bundle {value}")
+                    if owner:
+                        self.check_claim_limit(overlay, owner, previous)
                 elif key == "tags":
                     tags = sorted(_normalized_tags(value))
                     decided["tags"] = tags
@@ -1268,7 +1335,12 @@ class Board:
         with self._edit() as overlay:
             if not any(bundle["id"] == ident for bundle in overlay["bundles"]):
                 raise BoardError(f"no bundle {ident}")
+            owners = {item["worker"] for item in overlay["items"].values()
+                      if item.get("bundle") == ident and item.get("worker")}
+            previous = {owner: len(self.claim_slots(overlay, owner)) for owner in owners}
             overlay["bundles"] = [bundle for bundle in overlay["bundles"] if bundle["id"] != ident]
+            for owner, count in previous.items():
+                self.check_claim_limit(overlay, owner, count)
             for key in [k for k, decided in overlay["items"].items() if decided.get("bundle") == ident]:
                 overlay["items"][key].pop("bundle")
                 if not overlay["items"][key]:

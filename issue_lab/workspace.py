@@ -4,7 +4,7 @@ import re
 import threading
 from pathlib import Path
 
-from .boardlib import Board, BoardError, Conflict
+from .boardlib import Board, BoardError, Conflict, utc_now
 from .team import Team
 from .commands import Commands
 
@@ -145,4 +145,4 @@ class Workspace:
             member = db.execute("SELECT kind FROM workers WHERE name=?", (worker,)).fetchone()
         if member:
             with team.connection() as db:
-                db.execute("INSERT OR IGNORE INTO workers VALUES(?,?,CURRENT_TIMESTAMP)", (worker,member["kind"]))
+                db.execute("INSERT OR IGNORE INTO workers VALUES(?,?,?)", (worker, member["kind"], utc_now()))

@@ -101,6 +101,12 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
     await expect(remote.getByText('Please review the changelog.', { exact: true })).toBeVisible({
       timeout: 20000,
     });
+    await remote.getByRole('link', { name: 'Workers', exact: true }).click();
+    const worker = remote.locator('article').filter({ hasText: 'alex' });
+    await expect(worker.getByRole('heading', { name: 'Claim slots 1 / 3' })).toBeVisible();
+    await expect(worker.getByText('Active · Claim age', { exact: false })).toBeVisible();
+    await expect(worker.getByText('Last active', { exact: false })).toBeVisible();
+    await expect(worker.getByRole('button', { name: /Release stale claim/ })).toHaveCount(0);
     await remote.getByRole('link', { name: 'Activity' }).click();
     await expect(remote.getByText('new → active', { exact: true }).first()).toBeVisible();
     expect(errors).toEqual([]);
