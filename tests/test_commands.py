@@ -256,6 +256,28 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
 
+    def test_update_issue_requires_package_evidence_to_verify(self):
+        tools = self.rpc("tools/list")[1]["result"]["tools"]
+        update = next(tool for tool in tools if tool["name"] == "update_issue")
+        self.assertIn("resolved", update["inputSchema"]["properties"]["status"]["enum"])
+
+        def set_status(status, **extra):
+            return self.tool("update_issue", project="hub", id="TASK-1", status=status, **extra)
+
+        self.assertEqual(set_status("resolved")["structuredContent"]["status"], "fixed")
+        refused = set_status("verified", priority=1)
+        self.assertTrue(refused["isError"])
+        self.assertIn("package SHA-256", refused["content"][0]["text"])
+        self.assertEqual(self.board.item("TASK-1")["status"], "fixed")
+        self.assertIsNone(self.board.item("TASK-1")["priority"])
+        checked = self.tool("create_issue", project="hub", title="Check packaged renderer")["structuredContent"]["id"]
+        self.tool("add_note", project="hub", id=checked, text="Passed on package SHA-256 " + "cd" * 32)
+        results = self.tool("update_issue", project="hub", ids=["TASK-1", checked],
+                            status="verified")["structuredContent"]["results"]
+        self.assertIn("package SHA-256", results[0]["error"])
+        self.assertEqual(results[1]["status"], "verified")
+        self.assertEqual(set_status("auto")["structuredContent"]["status"], "new")
+
     def test_update_issue_reports_each_batch_result_and_keeps_single_issue_shape(self):
         second = self.board.add_manual("Another issue")["id"]
         bundle = self.board.add_bundle("Renderer")["id"]

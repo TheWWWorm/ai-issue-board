@@ -272,9 +272,31 @@ test('six distinct stages support moving cards and filtering issues', async ({ p
     .filter({ has: page.getByRole('heading', { name: 'Passed in editor' }) });
   await issue.dragTo(editor.locator('header'));
   await expect(editor.locator('.card').filter({ hasText: 'DOC-7' })).toBeVisible();
+  const packaged = page
+    .locator('.lane')
+    .filter({ has: page.getByRole('heading', { name: 'Passed in package' }) });
+  await issue.dragTo(packaged.locator('header'));
+  await expect(page.getByRole('alert')).toContainText('package SHA-256');
+  await expect(editor.locator('.card').filter({ hasText: 'DOC-7' })).toBeVisible();
+
+  const classic = await page.context().newPage();
+  await classic.goto(host + '/classic#board?item=DOC-7');
+  const classicStage = classic.locator('#detail .fields select').first();
+  await expect(classicStage).toHaveValue('tested');
+  await classicStage.selectOption('verified');
+  await expect(classic.getByRole('status')).toContainText('package SHA-256');
+  await expect(classicStage).toHaveValue('tested');
+
   await issue.click();
-  await expect(page.getByLabel('Stage', { exact: true })).toHaveValue('tested');
-  await page.getByLabel('Stage', { exact: true }).selectOption('verified');
+  const stage = page.getByLabel('Stage', { exact: true });
+  await expect(stage).toHaveValue('tested');
+  const evidence = 'Passed on package SHA-256 ' + 'ab'.repeat(32);
+  await page.getByLabel('Add a note').fill(evidence);
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByText(evidence)).toBeVisible();
+  await stage.selectOption('verified');
+  await expect(packaged.locator('.card').filter({ hasText: 'DOC-7' })).toBeVisible();
+  await classic.close();
   await page.getByRole('button', { name: 'Close panel' }).click();
   await page.getByLabel('Filter by stage').selectOption('verified');
   await expect(page.locator('.lane h2')).toHaveText(['Passed in package']);

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from urllib.parse import quote
 
-from .boardlib import ADDRESSED, QUESTION_STATES, STATUSES, TYPES, BoardError
+from .boardlib import ADDRESSED, LEGACY_STATUSES, QUESTION_STATES, STATUSES, TYPES, BoardError
 from .team import handle
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -73,7 +73,9 @@ UPDATE_FIELDS = {
     "add_tags": {"type": "array", "items": S, "description": "Add tags after any replacement."},
     "remove_tags": {"type": "array", "items": S, "description": "Remove tags after any replacement and additions."},
     "bundle": {"type": ["string", "null"], "description": "Bundle ID, null or an empty string to clear."},
-    "status": {"enum": list(STATUSES) + ["auto"]},
+    "status": {"enum": [*STATUSES, *LEGACY_STATUSES, "auto"],
+               "description": "Use resolved for fixed and auto to follow the source status. "
+                              "Verified requires a note with the package SHA-256 by default."},
     "priority": {"type": "integer", "enum": [0, 1, 2, 3, 4]},
 }
 UPDATE_SCHEMA = schema(["project"], project=PROJECT, id=ISSUE,

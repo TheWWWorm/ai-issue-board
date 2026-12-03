@@ -38,7 +38,7 @@ Supported Markdown shapes are `priority-headings`, `tables`, `numbered` and `bul
 
 Set `github.repo` to an owner/repository string for issue imports. Optional `changelog` and `test_catalog` paths enable source and regression links. Sync only reads GitHub. The GitHub CLI can read issues with comments using the host's existing permissions. The public REST fallback reads issue bodies, labels and comment counts. Source updates retain local decisions and preserve the previous board's source-status override rules.
 
-Generic projects keep issue titles as supplied and can verify tasks without a package. In the original data layout, manual IDs default to CL, game title parsing is enabled and verification requires a package SHA-256 in an evidence note. The explicit settings are `prefix`, `github.parse_game_titles`, `github.title_suffixes` and `require_package_digest`.
+Verification requires a note with the package SHA-256 by default. For projects without packaged builds, set `require_package_digest` to `false` in the source configuration to allow verification without a package. Generic projects keep issue titles as supplied. In the original data layout, manual IDs default to CL and game title parsing is enabled. Use `prefix`, `github.parse_game_titles` and `github.title_suffixes` to configure these defaults.
 
 ## Import a board.py snapshot
 

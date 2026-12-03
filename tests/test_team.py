@@ -80,11 +80,27 @@ class SharedHost(unittest.TestCase):
 
     def test_status_history_and_unmodified_generic_titles(self):
         self.assertTrue(self.item.startswith("TASK-"))
-        self.assertEqual(self.call("items/"+self.item,{"status":"verified"},"PATCH")[0],200)
-        self.assertTrue(any(e["actor"]=="editor" and e["text"]=="new → verified" for e in self.call("activity")[1]))
-        self.board.set_item(self.item,status="auto")
-        self.assertEqual(Board(self.board.root).item(self.item)["status"],"new")
+        path = "items/" + self.item
+        code, refusal = self.call(path, {"status": "verified"}, "PATCH")
+        self.assertEqual(code, 400)
+        self.assertIn("package SHA-256", refusal["error"])
+        self.assertEqual(self.call(path)[1]["status"], "new")
+        self.assertEqual(self.call(path, {"status": "resolved"}, "PATCH")[1]["status"], "fixed")
+        for digest in ("a" * 63, "a" * 65):
+            self.assertEqual(self.call(path + "/notes", {"text": "Package SHA-256 " + digest})[0], 200)
+            self.assertEqual(self.call(path, {"status": "verified"}, "PATCH")[0], 400)
+        self.assertEqual(self.call(path + "/notes", {"text": "Passed on package SHA-256 " + "ab" * 32})[0], 200)
+        self.assertEqual(self.call(path, {"status": "verified"}, "PATCH")[1]["status"], "verified")
+        self.assertTrue(any(e["actor"] == "editor" and e["text"] == "fixed → verified"
+                            for e in self.call("activity")[1]))
+        self.assertEqual(self.call(path, {"status": "auto"}, "PATCH")[1]["status"], "new")
         self.assertEqual(self.board.overlay()["activity"][0]["item"],self.item)
+
+    def test_project_can_explicitly_allow_verification_without_a_package(self):
+        self.board.config_path.write_text('{"require_package_digest": false}', encoding="utf-8")
+        code, issue = self.call("items/" + self.item, {"status": "verified"}, "PATCH")
+        self.assertEqual(code, 200)
+        self.assertEqual(issue["status"], "verified")
 
     def test_project_isolation_and_legacy_roundtrip(self):
         root = self.board.root / "Separate engine"

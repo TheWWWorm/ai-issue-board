@@ -704,10 +704,11 @@ class Board:
             for key, value in changes.items():
                 if key == "status":
                     value = canon_status(value)
-                    if value == "verified" and self.config().get("require_package_digest", self.legacy) and not any(PACKAGE_DIGEST.search(note.get("text", ""))
-                                                      for note in decided.get("notes", [])):
-                        raise BoardError(f"{ident}: verified means it passed on a packaged build; first add a note "
-                                         "with the package SHA-256, the source commit and the test result")
+                    if (value == "verified" and self.config().get("require_package_digest", True)
+                            and not any(PACKAGE_DIGEST.search(note.get("text", ""))
+                                        for note in decided.get("notes", []))):
+                        raise BoardError(f"{ident}: to mark verified, first add a note with the package SHA-256 "
+                                         "from the packaged build that passed")
                     if value in (None, "", "auto"):
                         decided.pop("status", None)
                         decided.pop("status_from", None)
