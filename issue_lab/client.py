@@ -119,6 +119,8 @@ def listen(args):
     import sys
     allowed = {name.strip().lower() for name in args.allow_from.split(",") if name.strip()}
     program = shlex.split(args.program)
+    # Join the workspace so others can address commands to this handle.
+    request_json(args, "POST", "/api/workspace/team/join", {"worker": need_worker(args), "kind": "agent"})
     skipped = 0  # commands are handled in id order; anything at or below this was refused here
     while True:
         command = next_command(args, after=skipped)

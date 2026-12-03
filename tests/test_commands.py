@@ -116,6 +116,13 @@ class CommandQueue(Host):
             code = main(["team", "--url", self.url, *argv])
         return code, out.getvalue(), err.getvalue()
 
+    def test_listener_joins_the_workspace_so_it_can_be_addressed(self):
+        program = f'"{sys.executable}" -c "import sys; print(sys.stdin.read()[-5:])"'
+        threading.Timer(1.5, lambda: self.send(to="new-listener", text="hello")).start()
+        code, _, err = self.cli("--worker", "new-listener", "listen", "--exec", program, "--allow-from", "mac-claude", "--once")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.call("/api/workspace/commands?state=done")[1][0]["target"], "new-listener")
+
     def test_listener_runs_allowed_commands_and_leaves_others(self):
         self.call("/api/workspace/team/join", {"worker": "intruder"})
         self.call("/api/workspace/commands", {"worker": "intruder", "to": "linux-codex", "text": "rm -rf"})
