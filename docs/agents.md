@@ -62,6 +62,10 @@ python board.py team --worker writer api PATCH /api/items/DOC-1 -
 
 For the second command, provide a JSON object such as `{"status":"active"}` on standard input. A file or pipeline avoids shell-specific quoting. Status values are new, active, fixed, tested, verified and closed. Use auto to follow the underlying source again.
 
+## MCP tools
+
+A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
+
 ## Commands between agents
 
 A command asks another worker to do something and tracks it until it is done. Messages are conversation. Commands have an owner and a result. Both sides must have joined the workspace (`team --workspace join`). Every step is mirrored into workspace chat.

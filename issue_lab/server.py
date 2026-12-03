@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .boardlib import Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
 from .team import Conflict, handle
 from .workspace import Workspace
+from .mcp import Endpoint
 
 DIST = HERE.parent / "dist" / "issue-lab" / "browser"
 FILE_PAGE = """<!doctype html><meta charset="utf-8"><title>%(title)s</title>
@@ -171,7 +172,37 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def mcp(self, method: str, query: dict) -> None:
+        """MCP streamable HTTP: JSON-RPC over POST, answered with plain JSON (no server-initiated stream)."""
+        if method != "POST":
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        size = int(self.headers.get("Content-Length") or 0)
+        if not 0 < size <= 2_000_000:
+            raise BoardError("request too large")
+        try:
+            message = json.loads(self.rfile.read(size).decode("utf-8"))
+        except ValueError:
+            return self.json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, 400)
+        worker = query.get("worker", [""])[0] or self.headers.get("X-Board-Worker", "")
+        endpoint = Endpoint(self.workspace)
+        if isinstance(message, list):
+            answers = [a for a in (endpoint.respond(m, worker) for m in message) if a is not None]
+        else:
+            answers = endpoint.respond(message, worker)
+        if not answers:
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        return self.json(answers)
+
     def route(self, method: str, parts: list[str], query: dict):
+        if parts == ["mcp"]:
+            return self.mcp(method, query)
         key = self.workspace.default
         self.scoped = parts[:1] == ["p"]
         if self.scoped:

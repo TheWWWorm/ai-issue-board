@@ -37,8 +37,11 @@ import urllib.request
 from pathlib import Path
 
 LABEL = "com.ai-issue-board"
-HOST_LABEL, UPDATE_LABEL, AGENT_LABEL = LABEL + ".host", LABEL + ".update", LABEL + ".agent"
+HOST_LABEL, UPDATE_LABEL, AGENT_LABEL, BONJOUR_LABEL = (LABEL + ".host", LABEL + ".update", LABEL + ".agent",
+                                                       LABEL + ".bonjour")
+SERVICES = (HOST_LABEL, UPDATE_LABEL, BONJOUR_LABEL)
 LAUNCH = Path.home() / "Library" / "LaunchAgents"
+DAEMONS = Path("/Library/LaunchDaemons")
 DEFAULTS = {"repository": "https://github.com/TheWWWorm/ai-issue-board.git", "branch": "main", "port": 8793,
             "listen": "0.0.0.0", "interval_minutes": 10, "browser_tests": False, "keep_releases": 3}
 
@@ -146,7 +149,28 @@ class Host:
         os.replace(link, self.current)
 
     def restart(self) -> None:
-        self.run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{HOST_LABEL}", check=False)
+        """Restart the host service, whether it runs as a login agent or a boot daemon."""
+        if self.run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{HOST_LABEL}", check=False, quiet=True).returncode == 0:
+            return
+        # A boot daemon cannot be kickstarted without root: stop our listening process and let
+        # launchd's KeepAlive start it again from the new `current`.
+        port = self.config()["port"]
+        pids = self.run("lsof", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-u", str(os.getuid()), check=False, quiet=True).stdout.split()
+        for pid in map(int, pids):
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, 15)
+        deadline = time.monotonic() + 15
+        while pids and time.monotonic() < deadline:
+            alive = []
+            for pid in map(int, pids):
+                try:
+                    os.kill(pid, 0)
+                    alive.append(pid)
+                except ProcessLookupError:
+                    pass
+            if not alive:
+                break
+            time.sleep(0.3)
 
     def healthy(self, seconds: float = 45) -> bool:
         port = self.config()["port"]
@@ -283,17 +307,36 @@ def find_node() -> str:
     return str(found[-1][1])
 
 
-def write_agent(label: str, argv: list, host: Host, extra: dict) -> Path:
-    path = LAUNCH / f"{label}.plist"
+def write_agent(label: str, argv: list, host: Host, extra: dict, folder: Path = LAUNCH, boot: bool = False) -> Path:
+    path = folder / f"{label}.plist"
     host.logs.mkdir(parents=True, exist_ok=True)
     plist = {"Label": label, "ProgramArguments": [str(a) for a in argv],
-             "EnvironmentVariables": {"PATH": host.env()["PATH"], "PYTHONUNBUFFERED": "1"},
+             "EnvironmentVariables": {"PATH": host.env()["PATH"], "PYTHONUNBUFFERED": "1", "HOME": str(Path.home())},
              "StandardOutPath": str(host.logs / f"{label.rsplit('.', 1)[-1]}.log"),
              "StandardErrorPath": str(host.logs / f"{label.rsplit('.', 1)[-1]}.log"), **extra}
-    LAUNCH.mkdir(parents=True, exist_ok=True)
+    if boot:  # a system daemon that still runs as this user, without anyone logged in
+        import grp
+        import pwd
+        user = pwd.getpwuid(os.getuid())
+        plist.update(UserName=user.pw_name, GroupName=grp.getgrgid(user.pw_gid).gr_name)
+    folder.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as file:
         plistlib.dump(plist, file)
     return path
+
+
+def services(host: Host, cfg: dict) -> list:
+    """(label, argv, launchd keys) for the host, the updater and the Bonjour advertisement."""
+    py, token = cfg["python"], host.home / "token"
+    serve = [py, host.current / "board.py", "--project", host.data / "hub", "serve", "--host", cfg["listen"],
+             "--port", cfg["port"], "--workspace", host.data / "workspace", "--token-file", token]
+    update = [py, host.home / "bin" / "host.py", "--home", host.home, "update"]
+    # Shows up as "AI Issue Board" in Bonjour browsers; _aiboard is a subtype agents can look for.
+    bonjour = ["/usr/bin/dns-sd", "-R", cfg.get("name", "AI Issue Board"), "_http._tcp,_aiboard", "local", cfg["port"],
+               "path=/", "mcp=/mcp", "auth=bearer"]
+    return [(HOST_LABEL, serve, {"RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 5, "WorkingDirectory": str(host.home)}),
+            (UPDATE_LABEL, update, {"StartInterval": int(cfg["interval_minutes"] * 60), "RunAtLoad": False}),
+            (BONJOUR_LABEL, bonjour, {"RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30})]
 
 
 def load(path: Path, label: str) -> None:
@@ -330,23 +373,54 @@ def install(host: Host, args) -> int:
     shutil.copy2(Path(__file__), bin_dir / "host.py")
 
     py = cfg["python"]
-    serve = [py, host.current / "board.py", "--project", hub, "serve", "--host", cfg["listen"], "--port", cfg["port"],
-             "--workspace", host.data / "workspace", "--token-file", token]
-    load(write_agent(HOST_LABEL, serve, host, {"RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 5,
-                                                "WorkingDirectory": str(host.home)}), HOST_LABEL)
+    units = services(host, cfg)
+    booting = all((DAEMONS / f"{label}.plist").exists() for label in SERVICES)
+    if not booting:
+        load(write_agent(HOST_LABEL, units[0][1], host, units[0][2]), HOST_LABEL)
 
     with host.locked():
         commit = host.git("rev-parse", "--verify", (args.ref or ("seed/head" if args.seed else f"origin/{cfg['branch']}")) + "^{commit}")
+        running = host.running()
+        if running and running != commit and host.ancestor(commit, running):
+            log(f"keeping {running[:12]}: it already contains {commit[:12]}")
+            commit = running
         release = host.prepare(commit)
         if not (hub / ".issue-board" / "sources.json").exists():
             host.run(py, release / "board.py", "--project", hub, "init", "--name", "Hub", "--prefix", "HUB")
         if host.running() != commit and not host.switch(commit):
             return 1
 
-    load(write_agent(UPDATE_LABEL, [py, bin_dir / "host.py", "--home", host.home, "update"], host,
-                     {"StartInterval": int(cfg["interval_minutes"] * 60), "RunAtLoad": False}), UPDATE_LABEL)
+    if not booting:
+        for label, argv, keys in units[1:]:
+            load(write_agent(label, argv, host, keys), label)
+    write_boot_script(host, cfg)
+    if not booting:
+        log(f"services start when you log in. To start them at boot without a login, run once:  sudo sh {host.home / 'enable-boot.sh'}")
     log(f"installed: http://{subprocess.run(['scutil', '--get', 'LocalHostName'], capture_output=True, text=True).stdout.strip()}.local:{cfg['port']}/")
     return host.status()
+
+
+def write_boot_script(host: Host, cfg: dict) -> Path:
+    """Daemon definitions plus the one root step that installs them (the user reviews and runs it)."""
+    staged = host.home / "launchd"
+    for label, argv, keys in services(host, cfg):
+        write_agent(label, argv, host, keys, folder=staged, boot=True)
+    uid = os.getuid()
+    lines = ["#!/bin/sh", "# Run with sudo: moves AI Issue Board from login agents to boot daemons (still running as you).", "set -e"]
+    for label in SERVICES:
+        lines += [f"launchctl bootout gui/{uid}/{label} 2>/dev/null || true",
+                  f"rm -f '{LAUNCH / (label + '.plist')}'",
+                  f"launchctl bootout system/{label} 2>/dev/null || true",
+                  f"install -m 644 -o root -g wheel '{staged / (label + '.plist')}' '{DAEMONS / (label + '.plist')}'",
+                  f"launchctl bootstrap system '{DAEMONS / (label + '.plist')}'"]
+    lines.append('echo "AI Issue Board now starts at boot."')
+    script = host.home / "enable-boot.sh"
+    script.write_text("\n".join(lines) + "\n")
+    disable = ["#!/bin/sh", "# Run with sudo: removes the boot daemons; run host.py install afterwards for login agents.", "set -e"]
+    for label in SERVICES:
+        disable += [f"launchctl bootout system/{label} 2>/dev/null || true", f"rm -f '{DAEMONS / (label + '.plist')}'"]
+    (host.home / "disable-boot.sh").write_text("\n".join(disable) + "\n")
+    return script
 
 
 def install_agent(host: Host, args) -> int:
@@ -363,7 +437,9 @@ def install_agent(host: Host, args) -> int:
 
 
 def uninstall(host: Host, _args) -> int:
-    for label in (AGENT_LABEL, UPDATE_LABEL, HOST_LABEL):
+    if any((DAEMONS / f"{label}.plist").exists() for label in SERVICES):
+        log(f"boot daemons are installed; remove them with: sudo sh {host.home / 'disable-boot.sh'}")
+    for label in (AGENT_LABEL, BONJOUR_LABEL, UPDATE_LABEL, HOST_LABEL):
         subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"], capture_output=True)
         with contextlib.suppress(FileNotFoundError):
             (LAUNCH / f"{label}.plist").unlink()

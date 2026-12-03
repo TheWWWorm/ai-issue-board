@@ -195,3 +195,51 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class McpEndpoint(Host):
+    token = TOKEN
+
+    def rpc(self, method, params=None, worker="win-codex", ident=1, headers=None):
+        body = {"jsonrpc": "2.0", "method": method, "params": params or {}}
+        if ident is not None:
+            body["id"] = ident
+        headers = {"Accept": "application/json, text/event-stream", **(headers or {})}
+        return self.call(f"/mcp?worker={worker}", body, headers=headers)
+
+    def tool(self, name, worker="win-codex", **arguments):
+        code, answer = self.rpc("tools/call", {"name": name, "arguments": arguments}, worker)
+        self.assertEqual(code, 200)
+        return answer["result"]
+
+    def test_handshake_and_tool_list(self):
+        code, answer = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                                "clientInfo": {"name": "test", "version": "0"}})
+        self.assertEqual((code, answer["result"]["protocolVersion"]), (200, "2025-06-18"))
+        self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
+        names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
+        self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
+        self.assertEqual(self.call("/mcp")[0], 405)
+
+    def test_agents_hand_off_work_through_tools(self):
+        self.tool("workers", worker="mac-claude")  # reading does not register
+        self.tool("send_message", worker="win-codex", text="online")
+        sent = self.tool("send_command", worker="mac-claude", to="win-codex", text="Run tests", item="hub/TASK-1")["structuredContent"]
+        inbox = self.tool("wait_for_command", timeout=2)["structuredContent"]["commands"]
+        self.assertEqual(inbox[0]["id"], sent["id"])
+        self.tool("accept_command", id=sent["id"])
+        self.tool("report_progress", id=sent["id"], text="halfway")
+        done = self.tool("finish_command", id=sent["id"], result="green")["structuredContent"]
+        self.assertEqual((done["state"], done["result"]), ("done", "green"))
+        refused = self.tool("accept_command", worker="mac-claude", id=sent["id"])
+        self.assertTrue(refused["isError"])
+        issues = self.tool("list_issues", project="hub")["structuredContent"]["issues"]
+        self.assertEqual(issues[0]["id"], "TASK-1")
+        self.tool("claim_issue", project="hub", id="TASK-1")
+        self.assertEqual(self.board.item("TASK-1")["worker"], "win-codex")
+        self.assertTrue(self.tool("claim_issue", worker="mac-claude", project="hub", id="TASK-1")["isError"])
+
+    def test_remote_clients_need_the_token(self):
+        remote = {"Host": "deniss-mac-mini.local:1"}
+        self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
+        self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)

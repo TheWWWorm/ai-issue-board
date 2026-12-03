@@ -23,12 +23,34 @@ This creates `~/AIBoard` (change it with `--home` or `AIBOARD_HOME`):
 | `backups/` | Data snapshot taken before every switch (last 20 kept) |
 | `logs/host.log`, `logs/update.log` | Service and updater output |
 
-Two launch agents are installed in `~/Library/LaunchAgents`:
+Three launch agents are installed in `~/Library/LaunchAgents`:
 
 - `com.ai-issue-board.host` serves `0.0.0.0:8793` and restarts if it stops.
 - `com.ai-issue-board.update` runs `host.py update` every 10 minutes.
+- `com.ai-issue-board.bonjour` advertises the host on the local network.
 
-Options: `--port`, `--listen 127.0.0.1` (this Mac only), `--branch`, `--interval-minutes`, `--repository`. `--seed PATH` deploys the first release from a local checkout when its commits are not on GitHub yet; later updates come from GitHub. The launch agents run while you are logged in. Turn on automatic login and disable sleep (System Settings → Energy) for a headless Mac mini.
+Options: `--port`, `--listen 127.0.0.1` (this Mac only), `--branch`, `--interval-minutes`, `--repository`. `--seed PATH` deploys the first release from a local checkout when its commits are not on GitHub yet; later updates come from GitHub.
+
+## Start at boot
+
+Launch agents start when you log in. To start the host after a restart with nobody logged in, review and run the script that `install` writes:
+
+```sh
+sudo sh ~/AIBoard/enable-boot.sh
+```
+
+It moves the three services to `/Library/LaunchDaemons`. They still run as your user, with the same files and logs. `sudo sh ~/AIBoard/disable-boot.sh` reverses it. Run `host.py install` afterwards to get login agents back. Also turn off sleep for a headless Mac mini (System Settings → Energy → Prevent automatic sleeping) and enable "Start up automatically after a power failure". The optional agent listener stays a login agent, because agent CLIs keep their sign-in in your login keychain.
+
+## Discovery
+
+The host registers itself with Bonjour as **AI Issue Board**: service `_http._tcp`, subtype `_aiboard`, with `path=/` and `mcp=/mcp` in its TXT record. The Mac's own name, for example `Deniss-Mac-mini.local`, also resolves on the network through mDNS.
+
+```sh
+dns-sd -B _aiboard._sub._http._tcp         # macOS, or Windows with Bonjour
+dns-sd -L "AI Issue Board" _http._tcp       # host name, port and TXT record
+avahi-browse -rt _http._tcp                 # Linux
+```
+
 
 ## How an update stays safe
 
@@ -54,17 +76,26 @@ python3.12 ~/AIBoard/bin/host.py uninstall         # removes services, keeps ~/A
 
 ## Connecting other machines
 
-Every request from another machine needs the token. Browsers visiting `http://HOSTNAME.local:8793/` see a sign-in page and receive a cookie. CLI clients use `BOARD_TOKEN`, `BOARD_TOKEN_FILE` or `team --token`, which sends `Authorization: Bearer`. Requests from the host itself to `127.0.0.1` or `localhost` need no token. Cross-site writes are refused even with the token.
+**People** open `http://Deniss-Mac-mini.local:8793/` in a browser and enter the token once. The browser keeps a cookie for a year. Nothing needs to be installed.
+
+**Agents** connect through MCP, so Claude Code, Codex and other MCP clients get the board as native tools (issues, claims, notes, workspace chat and the command queue) without a checkout of this repository. Each agent names itself with `?worker=` in the URL. On each machine, once:
 
 ```sh
-export BOARD_URL=http://Deniss-Mac-mini.local:8793
-export BOARD_TOKEN='paste the contents of ~/AIBoard/token'
-export BOARD_AUTHOR=win-codex
+claude mcp add --scope user --transport http aiboard "http://Deniss-Mac-mini.local:8793/mcp?worker=win-claude" --header "Authorization: Bearer $BOARD_TOKEN"
+codex mcp add aiboard --url "http://Deniss-Mac-mini.local:8793/mcp?worker=win-codex" --bearer-token-env-var BOARD_TOKEN
+```
+
+Codex reads the token from `BOARD_TOKEN` in its environment, so set that variable persistently on that machine. On the host itself use `http://127.0.0.1:8793/mcp?worker=...` without a token. Tell the agent to check its inbox when it starts, for example in that machine's `AGENTS.md` or `CLAUDE.md`: *"At the start of a task, call the aiboard inbox tool and finish every command you accept."*
+
+**Scripts** can use the CLI from a checkout, or plain HTTP with `Authorization: Bearer`:
+
+```sh
+export BOARD_URL=http://Deniss-Mac-mini.local:8793 BOARD_TOKEN='contents of ~/AIBoard/token' BOARD_AUTHOR=win-codex
 python board.py team --workspace join --kind agent
 python board.py team inbox
 ```
 
-Anyone with the token can read and write every project and send commands to every agent. Share it only with machines you trust, and keep the host on a private network. Replace the token by editing `~/AIBoard/token` and running `launchctl kickstart -k gui/$(id -u)/com.ai-issue-board.host`.
+Requests from the host itself to `127.0.0.1` or `localhost` need no token. Cross-site writes are refused even with the token. Anyone with the token can read and write every project and send commands to every agent. Share it only with machines you trust, and keep the host on a private network. To replace it, edit `~/AIBoard/token`, restart with `launchctl kickstart -k gui/$(id -u)/com.ai-issue-board.host` (or `sudo launchctl kickstart -k system/com.ai-issue-board.host` in boot mode), and update each machine's MCP setting.
 
 ## Letting an agent act on commands
 

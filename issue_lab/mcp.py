@@ -1,0 +1,169 @@
+"""Model Context Protocol endpoint (streamable HTTP, JSON responses) for agents on any machine.
+
+Claude Code, Codex and other MCP clients connect to POST /mcp with the host's bearer token and
+get the board, workspace chat and the command queue as tools. The worker handle comes from
+?worker=NAME in the URL, the X-Board-Worker header, or a tool's own worker argument.
+"""
+from __future__ import annotations
+
+import json
+
+from .boardlib import STATUSES, TYPES, BoardError
+from .team import handle
+
+VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
+- projects: list boards; issues are addressed by project slug and issue ID.
+- Commands are how agents ask each other for work: send_command, then the target uses
+  wait_for_command or inbox, accept_command, report_progress and finish_command.
+  Check inbox when you start, and finish every command you accept.
+- Workspace chat (send_message, read_messages) is visible to every person and agent."""
+
+
+def schema(required=(), **props):
+    return {"type": "object", "properties": props, "required": list(required), "additionalProperties": False}
+
+
+S = {"type": "string"}
+I = {"type": "integer"}
+PROJECT = {"type": "string", "description": "project slug from the projects tool"}
+ISSUE = {"type": "string", "description": "issue ID such as HUB-3"}
+
+TOOLS = [
+    ("projects", "List the projects on this host with their slugs and open question counts.", schema()),
+    ("list_issues", "List issues of one project, most urgent first.",
+     schema(["project"], project=PROJECT, status={"enum": list(STATUSES)}, search={"type": "string", "description": "words that must all appear"},
+            open_only={"type": "boolean"}, limit=I)),
+    ("get_issue", "Full issue: body, notes, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("create_issue", "Open a new issue.", schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)},
+                                                  area=S, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
+    ("update_issue", "Change an issue's status or priority.",
+     schema(["project", "id"], project=PROJECT, id=ISSUE, status={"enum": list(STATUSES) + ["auto"]}, priority={"type": "integer", "enum": [0, 1, 2, 3, 4]})),
+    ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id", "text"], project=PROJECT, id=ISSUE, text=S)),
+    ("claim_issue", "Reserve an issue for yourself. Fails if another worker holds it.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("release_issue", "Give up your claim on an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("send_message", "Post to workspace chat, optionally addressed to a worker or about an issue (project-slug/ID).",
+     schema(["text"], text=S, to=S, item=S)),
+    ("read_messages", "Read workspace chat after a message ID (0 for the start).", schema(after=I, to=S)),
+    ("workers", "Workers (people and agents) who joined the workspace.", schema()),
+    ("send_command", "Ask another worker to do something; omit to so any agent can take it. Returns the command with its id.",
+     schema(["text"], text=S, to=S, item={"type": "string", "description": "related issue as project-slug/ID"}, request_id=S)),
+    ("inbox", "Commands addressed to you (or to any agent). Default states: queued,accepted.",
+     schema(state=S, sent={"type": "boolean", "description": "list commands you sent instead"})),
+    ("get_command", "One command with its history and result.", schema(["id"], id=I)),
+    ("wait_for_command", "Block up to timeout seconds (max 55) until a queued command for you arrives.",
+     schema(timeout={"type": "number"}, after=I)),
+    ("accept_command", "Take a queued command so you own it.", schema(["id"], id=I)),
+    ("report_progress", "Post progress on a command you accepted.", schema(["id", "text"], id=I, text=S)),
+    ("finish_command", "Complete a command you accepted with its result; ok=false marks it failed.",
+     schema(["id", "result"], id=I, result=S, ok={"type": "boolean"})),
+    ("cancel_command", "Withdraw a command you sent.", schema(["id"], id=I)),
+]
+WORKER = {"type": "string", "description": "your worker handle, if the connection URL has no ?worker="}
+for _name, _text, _schema in TOOLS:
+    _schema["properties"]["worker"] = WORKER
+
+
+class Endpoint:
+    def __init__(self, workspace):
+        self.workspace = workspace
+
+    def respond(self, message, default_worker):
+        """One JSON-RPC message in; a response dict, or None for notifications."""
+        if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
+            return error(None, -32600, "Invalid request")
+        method, ident, params = message.get("method"), message.get("id"), message.get("params") or {}
+        if "id" not in message:
+            return None
+        try:
+            if method == "initialize":
+                asked = params.get("protocolVersion")
+                return result(ident, {"protocolVersion": asked if asked in VERSIONS else VERSIONS[0],
+                                      "capabilities": {"tools": {"listChanged": False}},
+                                      "serverInfo": {"name": "ai-issue-board", "version": "1"},
+                                      "instructions": INSTRUCTIONS})
+            if method == "ping":
+                return result(ident, {})
+            if method == "tools/list":
+                return result(ident, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS]})
+            if method == "tools/call":
+                name, args = params.get("name"), dict(params.get("arguments") or {})
+                if name not in {n for n, _, _ in TOOLS}:
+                    return error(ident, -32602, f"Unknown tool {name}")
+                try:
+                    value = self.call(name, args, args.pop("worker", None) or default_worker)
+                    return result(ident, {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, indent=1)}],
+                                          "structuredContent": value if isinstance(value, dict) else {"result": value}})
+                except (BoardError, LookupError, ValueError, TypeError) as problem:
+                    return result(ident, {"content": [{"type": "text", "text": str(problem)}], "isError": True})
+            return error(ident, -32601, f"Method not found: {method}")
+        except Exception as problem:  # never drop the connection on a tool bug
+            return error(ident, -32603, f"Internal error: {problem}")
+
+    def member(self, worker):
+        if not worker:
+            raise BoardError("Say who you are: add ?worker=HANDLE to the MCP URL or pass worker")
+        worker = handle(worker)
+        with self.workspace.chat.connection() as db:
+            known = db.execute("SELECT 1 FROM workers WHERE name=?", (worker,)).fetchone()
+        if not known:
+            self.workspace.chat.register(worker, "agent")
+        return worker
+
+    def call(self, name, a, worker):
+        ws, commands = self.workspace, self.workspace.commands
+        if name == "projects":
+            return {"projects": ws.catalog()}
+        if name == "workers":
+            return {"workers": ws.chat.snapshot()["workers"]}
+        if name in ("list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
+            board, team = ws.resolve(a.pop("project"))
+            if name == "list_issues":
+                found = board.select(a.get("status"), text=a.get("search"), open_only=bool(a.get("open_only")))
+                return {"issues": [board.light(i) for i in found[:int(a.get("limit") or 50)]], "total": len(found)}
+            if name == "get_issue":
+                return board.item(a["id"])
+            me = self.member(worker)
+            if name == "create_issue":
+                return board.light(board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
+                                                    priority=a.get("priority"), by=me))
+            if name == "update_issue":
+                changes = {k: a[k] for k in ("status", "priority") if k in a}
+                return board.light(board.set_item(a["id"], actor=me, **changes))
+            if name == "add_note":
+                return board.light(board.add_note(a["id"], a["text"], me))
+            ws.admit(team, me)
+            return board.assign(a["id"], me, release=name == "release_issue")
+        if name == "read_messages":
+            query = {"after": [str(a.get("after", 0))]}
+            if a.get("to"):
+                query["recipient"] = [handle(a["to"])]
+            return {"messages": ws.conversation("GET", ["messages"], query, dict)}
+        me = self.member(worker)
+        if name == "send_message":
+            body = {"worker": me, "text": a["text"], "recipient": a.get("to", ""), "item": a.get("item", "")}
+            return ws.conversation("POST", ["messages"], {}, lambda: body)
+        if name == "send_command":
+            return commands.create({"worker": me, "text": a["text"], "to": a.get("to", ""), "item": a.get("item", ""),
+                                    "request_id": a.get("request_id")})
+        if name == "inbox":
+            key = "from" if a.get("sent") else "to"
+            return {"commands": commands.list({key: [me], "state": [a.get("state") or "queued,accepted"]})}
+        if name == "get_command":
+            return commands.get(a["id"])
+        if name == "wait_for_command":
+            query = {"to": [me], "timeout": [str(a.get("timeout", 50))], "after": [str(a.get("after", 0))]}
+            return {"commands": commands.wait(query)}
+        action = {"accept_command": "accept", "report_progress": "progress", "finish_command": "finish", "cancel_command": "cancel"}[name]
+        body = {"worker": me, "text": a.get("text", ""), "result": a.get("result", ""), "ok": a.get("ok", True)}
+        if action == "finish":
+            body.pop("text")
+        return commands.transition(a["id"], body, action)
+
+
+def result(ident, value):
+    return {"jsonrpc": "2.0", "id": ident, "result": value}
+
+
+def error(ident, code, text):
+    return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": text}}
