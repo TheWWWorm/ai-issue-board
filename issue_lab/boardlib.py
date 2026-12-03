@@ -523,13 +523,15 @@ class Board:
             item["links"] = decided.get("links", [])
             item["notes"] = decided.get("notes", [])
             item["images"] = decided.get("images", [])
+            if "files" in decided:
+                item["files"] = decided["files"]
         self._merged = (rev, merged)
         return merged
 
     @staticmethod
     def light(item: dict) -> dict:
         """The fields lists and cards need; bodies and threads stay out of the overview."""
-        skip = {"body", "thread", "fix", "notes", "links", "auto_links", "labels", "images"}
+        skip = {"body", "thread", "fix", "notes", "links", "auto_links", "labels", "images", "files"}
         row = {key: value for key, value in item.items() if key not in skip}
         row["links_count"] = len(item["links"]) + len(item["auto_links"])
         row["notes_count"] = len(item["notes"])
@@ -635,17 +637,22 @@ class Board:
         self._merged = None
 
     @contextlib.contextmanager
-    def _edit(self):
-        """Exclusive read-modify-write of board.json, safe across sessions sharing the tree."""
+    def _write_lock(self):
+        """Serialize board.json writes across sessions sharing the tree."""
         self.data.parent.mkdir(parents=True, exist_ok=True)
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         try:
             with exclusive(self.cache_dir / "board.guard"):
-                overlay = self.overlay()
-                yield overlay
-                self._replace(self.data, dump_overlay(overlay))
+                yield
         except TimeoutError as error:
             raise BoardError(str(error)) from error
+
+    @contextlib.contextmanager
+    def _edit(self):
+        with self._write_lock():
+            overlay = self.overlay()
+            yield overlay
+            self._replace(self.data, dump_overlay(overlay))
 
     def _decided(self, overlay: dict, ident: str) -> dict:
         if ident not in self.items():

@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from .boardlib import Board, BoardError, STATUSES, LEGACY_STATUSES, QUESTION_STATES, ADDRESSED, TYPES
+from .import_board import import_board
 from .server import serve
 from .staging import stage
 from .client import team_args, run_team
@@ -62,6 +63,11 @@ def main(argv=None, board: Board | None = None) -> int:
 
     sub.add_parser("sync", help="refresh GitHub issues now")
     sub.add_parser("stats", help="counts by source and status")
+
+    cmd = sub.add_parser("import", help="import a schema-1 board.json and its attachment folders")
+    cmd.add_argument("source", type=Path, help="path to the source board.json")
+    cmd.add_argument("--dry-run", action="store_true", help="report differences without writing")
+    cmd.add_argument("--replace", action="store_true", help="replace a different destination board.json")
 
     cmd = sub.add_parser("list", help="list entries")
     cmd.add_argument("--status", choices=STATUSES + tuple(LEGACY_STATUSES))
@@ -167,6 +173,9 @@ def main(argv=None, board: Board | None = None) -> int:
 
 
 def run(board: Board, args) -> int:
+    if args.command == "import":
+        print(json.dumps(import_board(board, args.source, dry_run=args.dry_run, replace=args.replace), indent=2))
+        return 0
     if args.command == "stage":
         print(stage(board, args.destination))
         return 0

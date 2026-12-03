@@ -15,6 +15,7 @@ New projects keep their board in `.issue-board/` under the project root. The app
 | sources.json | Project name, manual ID prefix, optional external sources and validation policy |
 | board.json | Tasks, overrides, tags, evidence metadata, bundles, owner questions, claims and attributed stage changes |
 | images/ | Content-addressed PNG, JPEG, GIF and WebP attachments, up to 15 MB each |
+| files/ | File attachments carried over from a legacy board |
 | team.sqlite3 | Worker directory and persistent team messages |
 | issue-board-ids.json | Allocated numbers for an independent folder. A Git checkout uses its common Git directory for worktree-wide allocation |
 | .dev/board/github.json | Refreshable GitHub cache under the project root |
@@ -38,6 +39,27 @@ Supported Markdown shapes are `priority-headings`, `tables`, `numbered` and `bul
 Set `github.repo` to an owner/repository string for issue imports. Optional `changelog` and `test_catalog` paths enable source and regression links. Sync only reads GitHub. The GitHub CLI can read issues with comments using the host's existing permissions. The public REST fallback reads issue bodies, labels and comment counts. Source updates retain local decisions and preserve the previous board's source-status override rules.
 
 Generic projects keep issue titles as supplied and can verify tasks without a package. In the original data layout, manual IDs default to CL, game title parsing is enabled and verification requires a package SHA-256 in an evidence note. The explicit settings are `prefix`, `github.parse_game_titles`, `github.title_suffixes` and `require_package_digest`.
+
+## Import a board.py snapshot
+
+Use a stable copy of the schema-1 `board.json` with its sibling `images/` and `files/` folders.
+Configure the destination with the legacy manual prefix, such as `CL`. For matching stats, use
+the same source settings, Markdown records, changelog, test catalog and GitHub cache as the
+legacy board. Keep the GitHub cache fixed during the comparison.
+
+```sh
+python board.py --project DEST import LEGACY/tools/issue_board/board.json --dry-run
+python board.py --project DEST import LEGACY/tools/issue_board/board.json
+python board.py --project DEST stats
+```
+
+The JSON report lists the source and destination counts, additions, changes and destination-only
+records and attachments. Repeating an import with identical board data and attachments is a no-op. Use `--replace`
+after reviewing the dry run to replace a different destination snapshot, including removal of
+destination-only board records. Attachment files are copied by their original names.
+Destination-only attachments stay in place, and same-path attachments with different contents
+block the import. Compare the resulting stats with `python tools/board.py stats` in the legacy
+project and spot-check entries, questions and attachment contents before switching.
 
 ## Rehearse an existing project
 
