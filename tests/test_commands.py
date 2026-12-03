@@ -1,0 +1,197 @@
+import io
+import json
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import contextlib
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from issue_lab.boardlib import Board, BoardError
+from issue_lab.cli import main
+from issue_lab.server import make_server
+
+TOKEN = "lan-token-for-tests-0123456789"
+
+
+class Host(unittest.TestCase):
+    token = None
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.board = Board(self.root / "Hub")
+        self.board.add_manual("Port the renderer")
+        server = make_server(self.board, 0, self.root / "workspace", token=self.token)
+        self.port = server.server_port
+        self.url = f"http://127.0.0.1:{self.port}"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+
+    def call(self, path, body=None, headers=None, method=None):
+        req = Request(self.url + path, method=method, data=json.dumps(body).encode() if body is not None else None,
+                      headers={"Content-Type": "application/json", **(headers or {})})
+        try:
+            with urlopen(req, timeout=20) as res:
+                kind = res.headers.get("Content-Type", "")
+                return res.status, json.load(res) if "json" in kind else res.read()
+        except HTTPError as err:
+            with err:
+                kind = err.headers.get("Content-Type", "")
+                return err.code, json.load(err) if "json" in kind else err.read()
+
+
+class CommandQueue(Host):
+    def setUp(self):
+        super().setUp()
+        for name in ("mac-claude", "win-codex", "linux-codex"):
+            self.call("/api/workspace/team/join", {"worker": name})
+
+    def send(self, **body):
+        return self.call("/api/workspace/commands", {"worker": "mac-claude", **body})
+
+    def test_lifecycle_is_recorded_and_announced(self):
+        code, command = self.send(to="win-codex", text="Run the Windows browser suite", item="hub/TASK-1",
+                                  request_id="suite-1")
+        self.assertEqual((code, command["state"], command["target"]), (200, "queued", "win-codex"))
+        self.assertEqual(self.send(to="win-codex", text="Run the Windows browser suite", item="hub/TASK-1",
+                                   request_id="suite-1")[1]["id"], command["id"])
+        self.assertEqual(self.send(to="win-codex", text="Something else", request_id="suite-1")[0], 409)
+        base = f"/api/workspace/commands/{command['id']}"
+        self.assertEqual(self.call(base + "/accept", {"worker": "linux-codex"})[0], 409)
+        self.assertEqual(self.call(base + "/finish", {"worker": "win-codex", "result": "early"})[0], 409)
+        self.assertEqual(self.call(base + "/accept", {"worker": "win-codex"})[1]["state"], "accepted")
+        self.assertEqual(self.call(base + "/accept", {"worker": "win-codex"})[0], 200)
+        self.call(base + "/progress", {"worker": "win-codex", "text": "12 of 20 tests"})
+        done = self.call(base + "/finish", {"worker": "win-codex", "ok": True, "result": "All 20 passed"})[1]
+        self.assertEqual((done["state"], done["result"]), ("done", "All 20 passed"))
+        self.assertEqual([e["kind"] for e in done["events"]], ["queued", "accepted", "progress", "done"])
+        self.assertEqual(self.call(base + "/cancel", {"worker": "mac-claude"})[0], 409)
+        chat = [m["text"] for m in self.call("/api/workspace/team/messages?after=0")[1]]
+        self.assertEqual(chat[0], f"Command #{command['id']} for @win-codex: Run the Windows browser suite")
+        self.assertEqual(chat[-1], f"Command #{command['id']} done: All 20 passed")
+        self.assertEqual(self.call("/api/workspace/commands?state=done&from=mac-claude")[1][0]["id"], command["id"])
+
+    def test_open_commands_go_to_the_first_agent_that_accepts(self):
+        command = self.send(text="Whoever is free: profile startup")[1]
+        self.assertEqual(self.call("/api/workspace/commands?to=linux-codex")[1][0]["id"], command["id"])
+        base = f"/api/workspace/commands/{command['id']}"
+        results = []
+        threads = [threading.Thread(target=lambda n=n: results.append(self.call(base + "/accept", {"worker": n})[0]))
+                   for n in ("win-codex", "linux-codex")]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(results), [200, 409])
+
+    def test_validation_and_cancel(self):
+        self.assertEqual(self.send(to="nobody", text="x")[0], 400)
+        self.assertEqual(self.send(text="   ")[0], 400)
+        self.assertEqual(self.send(text="x", item="hub/NOPE-9")[0], 400)
+        self.assertEqual(self.call("/api/workspace/commands", {"worker": "stranger", "text": "x"})[0], 400)
+        command = self.send(to="win-codex", text="Bisect the crash")[1]
+        base = f"/api/workspace/commands/{command['id']}"
+        self.assertEqual(self.call(base + "/cancel", {"worker": "win-codex"})[0], 409)
+        self.assertEqual(self.call(base + "/cancel", {"worker": "mac-claude"})[1]["state"], "cancelled")
+        self.assertEqual(self.call(base + "/accept", {"worker": "win-codex"})[0], 409)
+
+    def test_wait_returns_when_a_command_arrives(self):
+        started = time.monotonic()
+        threading.Timer(0.5, lambda: self.send(to="win-codex", text="Wake up")).start()
+        found = self.call("/api/workspace/commands/wait?to=win-codex&timeout=10")[1]
+        self.assertEqual(found[0]["text"], "Wake up")
+        self.assertLess(time.monotonic() - started, 8)
+        self.assertEqual(self.call("/api/workspace/commands/wait?to=linux-codex&timeout=0.2&after=" + str(found[0]["id"]))[1], [])
+
+    def cli(self, *argv, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                unittest.mock.patch("sys.stdin", io.StringIO(stdin)):
+            code = main(["team", "--url", self.url, *argv])
+        return code, out.getvalue(), err.getvalue()
+
+    def test_listener_runs_allowed_commands_and_leaves_others(self):
+        self.call("/api/workspace/team/join", {"worker": "intruder"})
+        self.call("/api/workspace/commands", {"worker": "intruder", "to": "linux-codex", "text": "rm -rf"})
+        code, out, _ = self.cli("--worker", "mac-claude", "command", "--to", "linux-codex", "Say hello")
+        wanted = json.loads(out)["id"]
+        program = f'"{sys.executable}" -c "import sys; print(sys.stdin.read().upper())"'
+        code, out, err = self.cli("--worker", "linux-codex", "listen", "--exec", program,
+                                  "--allow-from", "mac-claude", "--once", "--timeout", "30")
+        self.assertEqual(code, 0, err)
+        self.assertIn("not in --allow-from", err)
+        result = self.call(f"/api/workspace/commands/{wanted}")[1]
+        self.assertEqual(result["state"], "done")
+        self.assertIn("SAY HELLO", result["result"])
+        self.assertEqual(self.call("/api/workspace/commands?state=queued")[1][0]["author"], "intruder")
+        code, out, _ = self.cli("--worker", "linux-codex", "inbox")
+        self.assertEqual([c["author"] for c in json.loads(out)], ["intruder"])
+
+
+class NetworkAccess(Host):
+    token = TOKEN
+    remote = {"Host": "deniss-mac-mini.local:1"}
+
+    def test_requests_from_another_name_need_the_token(self):
+        self.assertEqual(self.call("/api/board", headers=self.remote)[0], 401)
+        self.assertEqual(self.call("/api/board", headers={**self.remote, "Authorization": "Bearer wrong"})[0], 401)
+        self.assertEqual(self.call("/api/board", headers={**self.remote, "Authorization": "Bearer " + TOKEN})[0], 200)
+        self.assertEqual(self.call("/api/board", headers={**self.remote, "Cookie": "board_token=" + TOKEN})[0], 200)
+        # Loopback with a loopback host name keeps working for agents on the host itself.
+        self.assertEqual(self.call("/api/board")[0], 200)
+
+    def test_pages_redirect_to_login_and_login_sets_cookie(self):
+        req = Request(self.url + "/", headers=self.remote)
+        opener = __import__("urllib.request").request.build_opener(NoRedirect)
+        with self.assertRaises(HTTPError) as caught:
+            opener.open(req, timeout=10)
+        self.assertEqual(caught.exception.code, 303)
+        self.assertTrue(caught.exception.headers["Location"].startswith("/login"))
+        self.assertEqual(self.call("/login", headers=self.remote)[0], 200)
+        self.assertEqual(self.call("/api/login", {"token": "nope"}, headers=self.remote)[0], 401)
+        req = Request(self.url + "/api/login", data=json.dumps({"token": TOKEN}).encode(),
+                      headers={"Content-Type": "application/json", **self.remote})
+        with urlopen(req, timeout=10) as res:
+            self.assertIn("HttpOnly", res.headers["Set-Cookie"])
+
+    def test_cross_site_writes_are_refused_even_with_the_token(self):
+        headers = {**self.remote, "Authorization": "Bearer " + TOKEN, "Origin": "http://evil.example"}
+        self.assertEqual(self.call("/api/items", {"title": "x"}, headers=headers)[0], 403)
+        same = {**headers, "Origin": "http://" + self.remote["Host"]}
+        self.assertEqual(self.call("/api/items", {"title": "x"}, headers=same)[0], 200)
+
+    def test_network_binding_requires_a_token(self):
+        with self.assertRaises(BoardError):
+            make_server(self.board, 0, self.root / "workspace", host="0.0.0.0")
+        with self.assertRaises(BoardError):
+            make_server(self.board, 0, self.root / "workspace", host="0.0.0.0", token="short")
+
+    def test_cli_sends_the_token(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = main(["team", "--url", f"http://localhost:{self.port}", "--token", TOKEN, "api", "GET", "/api/rev"])
+        self.assertEqual(code, 0)
+
+
+class LoopbackOnly(Host):
+    def test_unknown_host_names_are_refused_without_a_token(self):
+        self.assertEqual(self.call("/api/board", headers={"Host": "attacker.example:1"})[0], 403)
+
+
+import urllib.request  # noqa: E402
+import unittest.mock  # noqa: E402,F401
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+if __name__ == "__main__":
+    unittest.main()

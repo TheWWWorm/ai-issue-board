@@ -1,0 +1,98 @@
+import importlib.util
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("host", Path(__file__).parent.parent / "deploy" / "host.py")
+host_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(host_module)
+
+
+def git(cwd, *argv):
+    return subprocess.run(["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class SafeUpdates(unittest.TestCase):
+    """The updater only moves forward, skips commits that failed, and rolls back unhealthy releases."""
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.origin = root / "origin"
+        self.origin.mkdir()
+        git(self.origin, "init", "-q", "-b", "main")
+        git(self.origin, "config", "user.email", "t@example.invalid")
+        git(self.origin, "config", "user.name", "Test")
+        self.first = self.commit("first")
+        self.host = host_module.Host(root / "home")
+        self.host.home.mkdir()
+        self.host.save(self.host.config_path, {"repository": str(self.origin), "python": "python3", "node_bin": "/usr/bin"})
+        git(root, "clone", "-q", str(self.origin), str(self.host.repo))
+        self.prepared = []
+        self.health = [True]
+
+        def prepare(commit):
+            self.prepared.append(commit)
+            target = self.host.releases / commit
+            target.mkdir(parents=True, exist_ok=True)
+            (target / ".release-ok").write_text("ok")
+            return target
+
+        for name, value in {"prepare": prepare, "restart": lambda: None,
+                            "healthy": lambda seconds=45: self.health.pop(0) if self.health else True}.items():
+            patcher = mock.patch.object(self.host, name, side_effect=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def commit(self, name):
+        (self.origin / name).write_text(name)
+        git(self.origin, "add", name)
+        git(self.origin, "commit", "-q", "-m", name)
+        return git(self.origin, "rev-parse", "HEAD")
+
+    def test_forward_update_switches_and_keeps_a_backup(self):
+        (self.host.data / "workspace").mkdir(parents=True)
+        (self.host.data / "workspace" / "note.txt").write_text("kept")
+        self.assertEqual(self.host.update(), 0)
+        self.assertEqual(self.host.running(), self.first)
+        second = self.commit("second")
+        self.assertEqual(self.host.update(), 0)
+        self.assertEqual((self.host.running(), self.host.state()["previous"]), (second, self.first))
+        self.assertTrue(any((b / "workspace" / "note.txt").exists() for b in self.host.backups.iterdir()))
+        self.assertEqual(self.host.update(), 0)
+        self.assertEqual(self.prepared, [self.first, second])
+
+    def test_rewritten_history_is_refused(self):
+        self.host.update()
+        self.commit("second")
+        self.host.update()
+        git(self.origin, "reset", "-q", "--hard", self.first)
+        self.commit("other")
+        self.assertEqual(self.host.update(), 1)
+        self.assertNotEqual(self.host.running(), git(self.origin, "rev-parse", "HEAD"))
+
+    def test_unhealthy_release_rolls_back_and_is_not_retried(self):
+        self.host.update()
+        bad = self.commit("bad")
+        self.health = [False, True]
+        self.assertEqual(self.host.update(), 1)
+        self.assertEqual(self.host.running(), self.first)
+        self.assertIn(bad, self.host.state()["bad"])
+        self.assertEqual(self.host.update(), 0)
+        self.assertEqual(self.prepared.count(bad), 1)
+
+    def test_failed_build_is_rejected_without_switching(self):
+        self.host.update()
+        broken = self.commit("broken")
+        with mock.patch.object(self.host, "prepare", side_effect=RuntimeError("npm test failed")):
+            self.assertEqual(self.host.update(), 1)
+        self.assertEqual(self.host.running(), self.first)
+        self.assertEqual(json.loads(self.host.state_path.read_text())["bad"], [broken])
+
+
+if __name__ == "__main__":
+    unittest.main()

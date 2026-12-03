@@ -6,6 +6,7 @@ from pathlib import Path
 
 from .boardlib import Board, BoardError, Conflict
 from .team import Team
+from .commands import Commands
 
 
 class Workspace:
@@ -19,6 +20,7 @@ class Workspace:
             db.execute("""CREATE TABLE IF NOT EXISTS projects (
                 slug TEXT PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE)""")
         self.default = self.register(board)
+        self.commands = Commands(self)
         for root in additional:
             if not Path(root).is_dir():
                 raise BoardError(f"Project directory does not exist: {root}")

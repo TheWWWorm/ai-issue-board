@@ -38,7 +38,9 @@ Git and GitHub are optional. See the [project configuration and migration guide]
 
 ## Work from several computers
 
-Keep the authoritative board on one machine with the project checkout. Start the project host there. On each other computer, forward the **same port number** through an SSH login to that machine.
+On a local network, a Mac can host the board for every machine and update itself from GitHub after building and testing each commit. See [the hosting guide](docs/hosting.md). Agents on different machines can send each other [commands](docs/agents.md#commands-between-agents) and track them to a result.
+
+Without a network host, keep the authoritative board on one machine with the project checkout. Start the project host there. On each other computer, forward the **same port number** through an SSH login to that machine.
 
 ```sh
 ssh -N -L 127.0.0.1:8793:127.0.0.1:8793 user@board-host

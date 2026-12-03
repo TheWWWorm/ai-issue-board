@@ -16,6 +16,8 @@ def team_args(sub):
     team.add_argument("--url", default=os.environ.get("BOARD_URL", "http://127.0.0.1:8791"))
     team.add_argument("--worker", default=os.environ.get("BOARD_AUTHOR"))
     team.add_argument("--workspace", action="store_true", help="use workspace-wide messaging and worker directory")
+    team.add_argument("--token", default=os.environ.get("BOARD_TOKEN"),
+                      help="access token of a network host (default: BOARD_TOKEN, or the file named by BOARD_TOKEN_FILE)")
     actions = team.add_subparsers(dest="action", required=True)
     actions.add_parser("status", help="show workers and the latest messages")
     join = actions.add_parser("join", help="register a human or agent handle")
@@ -33,13 +35,164 @@ def team_args(sub):
     read.add_argument("--before", type=int, default=0)
     read.add_argument("--to", dest="recipient", default="")
     read.add_argument("--item", default="")
+    command = actions.add_parser("command", help="ask another worker (or any agent) to do something")
+    command.add_argument("text", help="what to do; use - to read it from stdin")
+    command.add_argument("--to", default="", help="worker handle; omit to let any agent take it")
+    command.add_argument("--item", default="", help="related issue as project-slug/ISSUE-ID")
+    command.add_argument("--request-id", help="reuse this key when retrying the same command")
+    command.add_argument("--wait", action="store_true", help="block until the command is done, failed or cancelled")
+    inbox = actions.add_parser("inbox", help="list commands for this worker (or all with --all)")
+    inbox.add_argument("--state", default="queued,accepted", help="comma-separated: queued, accepted, done, failed, cancelled")
+    inbox.add_argument("--all", action="store_true", help="every worker's commands")
+    inbox.add_argument("--sent", action="store_true", help="commands this worker sent")
+    inbox.add_argument("--after", type=int, default=0)
+    actions.add_parser("show-command", help="one command with its history").add_argument("id", type=int)
+    actions.add_parser("accept", help="take a queued command").add_argument("id", type=int)
+    progress = actions.add_parser("progress", help="report progress on an accepted command")
+    progress.add_argument("id", type=int)
+    progress.add_argument("text")
+    finish = actions.add_parser("finish", help="complete an accepted command with its result")
+    finish.add_argument("id", type=int)
+    finish.add_argument("result", nargs="?", default="", help="result text; use - to read it from stdin")
+    finish.add_argument("--failed", action="store_true")
+    actions.add_parser("cancel", help="withdraw a command you sent").add_argument("id", type=int)
+    wait = actions.add_parser("wait", help="block until a queued command arrives for this worker, then print it")
+    wait.add_argument("--timeout", type=float, default=0, help="seconds; 0 waits indefinitely")
+    listen = actions.add_parser("listen", help="serve commands: accept each one and run a local agent on it")
+    listen.add_argument("--exec", dest="program", required=True,
+                        help='program that receives the command on stdin, for example "claude -p" or "codex exec -"')
+    listen.add_argument("--allow-from", required=True,
+                        help="comma-separated worker handles whose commands may run here")
+    listen.add_argument("--cwd", type=Path, default=Path.cwd(), help="directory the program runs in")
+    listen.add_argument("--timeout", type=float, default=3600, help="seconds before a run is stopped and marked failed")
+    listen.add_argument("--once", action="store_true", help="handle one command, then exit")
     api = actions.add_parser("api", help="call any board JSON endpoint on the host")
     api.add_argument("method", choices=["GET", "POST", "PATCH", "DELETE"])
     api.add_argument("path", help="path starting with /api/")
     api.add_argument("body", nargs="?", default="{}", help="JSON object, or - to read stdin")
 
 
+COMMANDS = "/api/workspace/commands"
+FINAL = ("done", "failed", "cancelled")
+
+
+def need_worker(args):
+    if not args.worker:
+        raise BoardError("Set BOARD_AUTHOR or pass team --worker HANDLE")
+    return args.worker
+
+
+def text_arg(value):
+    import sys
+    return sys.stdin.read() if value == "-" else value
+
+
+def emit(value):
+    print(json.dumps(value, ensure_ascii=False), flush=True)
+
+
+def next_command(args, timeout=0, after=0):
+    """Long-poll the host until a queued command for this worker (with an id above after) arrives."""
+    import time
+    deadline = time.monotonic() + timeout if timeout else None
+    while True:
+        left = 50 if deadline is None else max(0.0, min(50, deadline - time.monotonic()))
+        query = urllib.parse.urlencode({"to": need_worker(args), "state": "queued", "timeout": left, "after": after})
+        try:
+            found = request_json(args, "GET", f"{COMMANDS}/wait?{query}", timeout=left + 15)
+        except BoardError as error:
+            if "Cannot reach" not in str(error):
+                raise
+            time.sleep(5)  # host restarting (for example during an update)
+            found = []
+        if found:
+            return found[0]
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+
+
+def listen(args):
+    import shlex
+    import subprocess
+    import sys
+    allowed = {name.strip().lower() for name in args.allow_from.split(",") if name.strip()}
+    program = shlex.split(args.program)
+    skipped = 0  # commands are handled in id order; anything at or below this was refused here
+    while True:
+        command = next_command(args, after=skipped)
+        if command["author"] not in allowed:
+            print(f"board: leaving command #{command['id']} from {command['author']} queued (not in --allow-from)", file=sys.stderr)
+            skipped = command["id"]
+            continue
+        try:
+            request_json(args, "POST", f"{COMMANDS}/{command['id']}/accept", {"worker": args.worker})
+        except BoardError as error:
+            print(f"board: could not accept #{command['id']}: {error}", file=sys.stderr)
+            skipped = max(skipped, command["id"])
+            continue
+        emit({"running": command["id"], "from": command["author"], "text": command["text"]})
+        prompt = (f"Command #{command['id']} from {command['author']} via AI Issue Board"
+                  + (f" (issue {command['item']})" if command["item"] else "") + ":\n\n" + command["text"])
+        try:
+            run = subprocess.run(program, input=prompt, capture_output=True, text=True, cwd=args.cwd,
+                                 timeout=args.timeout, encoding="utf-8", errors="replace")
+            ok, output = run.returncode == 0, (run.stdout + ("\n" + run.stderr if run.returncode else "")).strip()
+            if not ok:
+                output += f"\n(exit status {run.returncode})"
+        except subprocess.TimeoutExpired:
+            ok, output = False, f"Stopped after {args.timeout:g} seconds"
+        except OSError as error:
+            ok, output = False, f"Could not start {program[0]}: {error}"
+        result = request_json(args, "POST", f"{COMMANDS}/{command['id']}/finish",
+                              {"worker": args.worker, "ok": ok, "result": output[-60000:] or "(no output)"})
+        emit({"finished": result["id"], "state": result["state"]})
+        if args.once:
+            return 0
+
+
+def run_commands(args):
+    import time
+    action = args.action
+    if action == "command":
+        body = {"worker": need_worker(args), "to": args.to, "text": text_arg(args.text), "item": args.item,
+                "request_id": args.request_id}
+        result = request_json(args, "POST", COMMANDS, body)
+        while args.wait and result["state"] not in FINAL:
+            time.sleep(3)
+            result = request_json(args, "GET", f"{COMMANDS}/{result['id']}")
+        emit(result)
+        return 0 if result["state"] != "failed" else 2
+    if action == "inbox":
+        query = {"state": args.state, "after": args.after}
+        if args.sent:
+            query["from"] = need_worker(args)
+        elif not args.all:
+            query["to"] = need_worker(args)
+        emit(request_json(args, "GET", COMMANDS + "?" + urllib.parse.urlencode(query)))
+        return 0
+    if action == "show-command":
+        emit(request_json(args, "GET", f"{COMMANDS}/{args.id}"))
+        return 0
+    if action == "wait":
+        found = next_command(args, args.timeout)
+        emit(found or [])
+        return 0 if found else 3
+    if action == "listen":
+        return listen(args)
+    body = {"worker": need_worker(args)}
+    if action == "progress":
+        body["text"] = args.text
+    if action == "finish":
+        body.update(ok=not args.failed, result=text_arg(args.result))
+    emit(request_json(args, "POST", f"{COMMANDS}/{args.id}/{action}", body))
+    return 0
+
+
 def run_team(args):
+    if not args.token and os.environ.get("BOARD_TOKEN_FILE"):
+        args.token = Path(os.environ["BOARD_TOKEN_FILE"]).expanduser().read_text(encoding="utf-8").strip()
+    if args.action in ("command", "inbox", "show-command", "accept", "progress", "finish", "cancel", "wait", "listen"):
+        return run_commands(args)
     path = "/api/workspace/team" if args.workspace else "/api/team"
     method, body = "GET", None
     if args.action == "api":
@@ -74,12 +227,14 @@ def run_team(args):
     return 0
 
 
-def request_json(args, method, path, body=None):
+def request_json(args, method, path, body=None, timeout=60):
+    headers = {"Content-Type": "application/json", "X-Board-Worker": args.worker or "agent"}
+    if getattr(args, "token", None):
+        headers["Authorization"] = "Bearer " + args.token
     request = urllib.request.Request(args.url.rstrip("/") + path, method=method,
-                                     data=json.dumps(body).encode() if body is not None else None,
-                                     headers={"Content-Type": "application/json", "X-Board-Worker": args.worker or "agent"})
+                                     data=json.dumps(body).encode() if body is not None else None, headers=headers)
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
         raise BoardError(f"HTTP {error.code}: {error.read().decode(errors='replace')}") from error

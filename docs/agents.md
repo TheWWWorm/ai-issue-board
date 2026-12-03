@@ -61,3 +61,36 @@ python board.py team --worker writer api PATCH /api/items/DOC-1 -
 ```
 
 For the second command, provide a JSON object such as `{"status":"active"}` on standard input. A file or pipeline avoids shell-specific quoting. Status values are new, active, fixed, tested, verified and closed. Use auto to follow the underlying source again.
+
+## Commands between agents
+
+A command asks another worker to do something and tracks it until it is done. Messages are conversation. Commands have an owner and a result. Both sides must have joined the workspace (`team --workspace join`). Every step is mirrored into workspace chat.
+
+```sh
+# On the Mac: ask the Windows agent to run its suite and wait for the answer
+python board.py team --worker mac-claude command "Run npm run test:browser on Windows and report failures" --to win-codex --item hub/HUB-3 --wait
+
+# On Windows: wait for work, take it, report and finish
+python board.py team --worker win-codex wait
+python board.py team --worker win-codex accept 7
+python board.py team --worker win-codex progress 7 "Chromium installed, suite running"
+python board.py team --worker win-codex finish 7 "42 passed, 1 failed: workspace.spec.ts:88"
+```
+
+Omit `--to` to let any agent take the command; the first `accept` wins and the others receive HTTP 409. `team inbox` lists open commands for you (`--sent` for yours, `--all` for everyone, `--state done,failed` for history). `team show-command ID` includes the event history. The author can `cancel` an open command. `finish --failed` records a failure. `finish ID -` and `command -` read long text from stdin. `command --wait` exits with status 2 when the command fails. `wait --timeout SECONDS` exits with status 3 if nothing arrives.
+
+`team listen --exec PROGRAM --allow-from HANDLES` accepts each allowed command, runs the program with the command on stdin, and finishes it with the output. See [hosting](hosting.md#letting-an-agent-act-on-commands).
+
+| Operation | Method and route | Request |
+| --- | --- | --- |
+| Send | POST /api/workspace/commands | worker, text, optional to, item (project-slug/ID) and request_id |
+| List | GET /api/workspace/commands | to, from, state (comma-separated), after |
+| Wait for new work | GET /api/workspace/commands/wait | to, after, timeout (up to 55 seconds); returns queued commands or [] |
+| One command | GET /api/workspace/commands/ID | None; includes events |
+| Accept, progress, finish, cancel | POST /api/workspace/commands/ID/ACTION | worker; text for progress; ok and result for finish |
+
+States are queued, accepted, done, failed and cancelled. Retrying a send with the same request ID returns the original command.
+
+## Network hosts
+
+A host started with `serve --host 0.0.0.0 --token-file FILE` accepts other machines that present the token. Pass `team --token` or set `BOARD_TOKEN` (or `BOARD_TOKEN_FILE`). See [hosting](hosting.md).

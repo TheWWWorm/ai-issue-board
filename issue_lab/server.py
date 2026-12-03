@@ -1,9 +1,11 @@
-"""Loopback HTTP API and web application."""
+"""HTTP API and web application: loopback by default, or the local network with a shared token."""
 from __future__ import annotations
 
 import base64
 import contextlib
+import hmac
 import html
+import ipaddress
 import json
 import mimetypes
 import sys
@@ -35,9 +37,37 @@ addEventListener('hashchange',mark);mark();
 </script>"""
 
 
+LOGIN_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Join AI Issue Board</title>
+<style>
+:root{color-scheme:light dark;font:15px/1.5 system-ui,sans-serif}
+main{max-width:26rem;margin:12vh auto;padding:0 1rem}
+label{display:block;font-weight:600;margin-bottom:.35rem}
+input{width:100%;box-sizing:border-box;padding:.55rem;font:inherit}
+button{margin-top:.8rem;padding:.5rem 1rem;font:inherit}
+:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+p[role=alert]{color:#c0392b}
+</style>
+<main><h1>AI Issue Board</h1>
+<p>This host is shared on the local network. Enter the access token from the host machine.</p>
+<form id="f"><label for="t">Access token</label><input id="t" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Open the workspace</button><p id="e" role="alert"></p></form></main>
+<script>
+document.getElementById('f').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({token: document.getElementById('t').value})});
+  if (r.ok) location.replace(new URLSearchParams(location.search).get('next') || '/');
+  else document.getElementById('e').textContent = 'That token was not accepted.';
+});
+</script>"""
+COOKIE = "board_token"
+
+
 class Handler(BaseHTTPRequestHandler):
     board: Board
     hosts: set[str]
+    token: str | None = None
     server_version = "IssueBoard/1"
 
     def log_message(self, *args):  # quiet: the board is a background tool
@@ -55,12 +85,36 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, payload, status: int = 200) -> None:
         self.reply(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def local(self) -> bool:
+        """A request from this machine that names a loopback host (so not a rebound page)."""
+        try:
+            loopback = ipaddress.ip_address(self.client_address[0]).is_loopback
+        except ValueError:
+            loopback = False
+        return loopback and self.headers.get("Host", "") in self.hosts
+
+    def presented_token(self) -> str:
+        auth = self.headers.get("Authorization", "")
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        for part in self.headers.get("Cookie", "").split(";"):
+            name, _, value = part.strip().partition("=")
+            if name == COOKIE:
+                return urllib.parse.unquote(value)
+        return ""
+
+    def authorized(self) -> bool:
+        if self.local():
+            return True
+        return bool(self.token) and hmac.compare_digest(self.presented_token().encode(), self.token.encode())
+
     def allowed(self, write: bool) -> bool:
-        """Local pages only: refuse other hosts (DNS rebinding) and cross-site writes."""
-        if self.headers.get("Host", "") not in self.hosts:
+        """Refuse other hosts (DNS rebinding), cross-site writes and, on the network, missing tokens."""
+        host = self.headers.get("Host", "")
+        if not self.token and host not in self.hosts:
             return False
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc not in self.hosts:
+        if origin and urllib.parse.urlsplit(origin).netloc != host:
             return False
         return not write or self.headers.get("Content-Type", "").startswith("application/json")
 
@@ -79,6 +133,18 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.allowed(write=method != "GET"):
                 return self.json({"error": "request refused"}, 403)
+            if parts == ["login"] and method == "GET":
+                return self.reply(200, LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            if parts == ["api", "login"] and method == "POST":
+                return self.login()
+            if not self.authorized():
+                if method == "GET" and parts[:1] != ["api"] and "api" not in parts[2:3]:
+                    self.send_response(303)
+                    self.send_header("Location", "/login?next=" + urllib.parse.quote(self.path, safe=""))
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                return self.json({"error": "an access token is required"}, 401)
             result = self.route(method, parts, urllib.parse.parse_qs(url.query))
             if result is not None:
                 self.json(result)
@@ -90,6 +156,20 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": str(error)}, 400)
         except (ValueError, LookupError, TypeError, AttributeError) as error:
             self.json({"error": f"bad request: {error}"}, 400)
+
+    def login(self) -> None:
+        offered = str(self.payload().get("token", ""))
+        if not self.token or not hmac.compare_digest(offered.encode(), self.token.encode()):
+            time.sleep(1)  # slow down guessing
+            return self.json({"error": "token not accepted"}, 401)
+        body = b'{"ok": true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Set-Cookie", f"{COOKIE}={urllib.parse.quote(self.token, safe='')}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(body)
 
     def route(self, method: str, parts: list[str], query: dict):
         key = self.workspace.default
@@ -113,6 +193,8 @@ class Handler(BaseHTTPRequestHandler):
             if action == ["projects"] and method == "POST":
                 data = self.payload()
                 return self.workspace.create(data.get("name"), data.get("prefix","TASK"))
+            if action[:1] == ["commands"]:
+                return self.workspace.commands.route(method, action[1:], query, self.payload)
             if action in (["team"], ["team","messages"], ["team","join"]):
                 return self.workspace.conversation(method, action[1:], query, self.payload)
             return self.json({"error":"Unknown workspace operation"},404)
@@ -255,16 +337,31 @@ class Handler(BaseHTTPRequestHandler):
         self.handle_request("DELETE")
 
 
-def make_server(board: Board, port: int = 8791, workspace=None, additional=()) -> ThreadingHTTPServer:
-    """Bound to this machine only. Port 0 picks a free port (tests)."""
-    server = ThreadingHTTPServer(("127.0.0.1", port), type("BoardHandler", (Handler,), {"workspace": Workspace(board, workspace, additional)}))
+def loopback(host: str) -> bool:
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def make_server(board: Board, port: int = 8791, workspace=None, additional=(), host: str = "127.0.0.1",
+                token: str | None = None) -> ThreadingHTTPServer:
+    """Bound to this machine by default. A network address needs a token. Port 0 picks a free port (tests)."""
+    if not loopback(host) and not token:
+        raise BoardError("Serving beyond this machine needs an access token (--token-file)")
+    if token is not None and len(token) < 16:
+        raise BoardError("Use an access token of at least 16 characters")
+    attrs = {"workspace": Workspace(board, workspace, additional), "token": token}
+    server = ThreadingHTTPServer((host, port), type("BoardHandler", (Handler,), attrs))
+    server.daemon_threads = True
     actual = server.server_address[1]
     server.RequestHandlerClass.hosts = {f"127.0.0.1:{actual}", f"localhost:{actual}"}
     return server
 
 
-def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=None, additional=()) -> None:
-    server = make_server(board, port, workspace, additional)
+def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=None, additional=(),
+          host: str = "127.0.0.1", token: str | None = None) -> None:
+    server = make_server(board, port, workspace, additional, host, token)
 
     def keep_synced(board):
         first = True
@@ -285,6 +382,8 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
         if project_board.config().get("github", {}).get("repo"):
             threading.Thread(target=keep_synced, args=(project_board,), daemon=True).start()
     print(f"Issue board: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C stops it)", flush=True)
+    if not loopback(host):
+        print(f"Network: listening on {host}:{server.server_address[1]}; other machines sign in with the access token", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()
 
