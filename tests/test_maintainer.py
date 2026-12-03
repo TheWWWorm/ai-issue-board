@@ -196,6 +196,24 @@ class StoppingSafely(Fixture):
         self.assertFalse(item.get("worker"))
         self.assertTrue(any("cut off" in n["text"] for n in item["notes"]))
 
+    def test_stopping_while_the_host_is_away_exits_cleanly(self):
+        from types import SimpleNamespace
+        from issue_lab.boardlib import BoardError
+        from issue_lab.maintainer import Interrupted, Maintainer
+        args = SimpleNamespace(project="project", clone=str(self.clone), program="agent", check=[], allow_from="",
+                               worker="board-dev", once=False, publish="none", poll=60)
+        calls = []
+
+        def request(method, path, body=None):
+            calls.append(path)
+            if len(calls) > 2:  # joined and released leftovers; then the host goes away
+                raise BoardError("Cannot reach board host")
+            return {"items": []} if path.endswith("/board") else {}
+        worker = Maintainer(args, request)
+        with unittest.mock.patch("issue_lab.maintainer.time.sleep", side_effect=Interrupted), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(worker.loop(), 0)
+
     @unittest.skipIf(os.name == "nt", "Windows cannot deliver a catchable SIGTERM")
     def test_stopping_mid_task_releases_the_claim(self):
         import os

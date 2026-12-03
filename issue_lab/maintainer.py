@@ -363,7 +363,11 @@ class Maintainer:
                 return 0
             except BoardError as error:
                 log(f"board unavailable: {error}")
-                time.sleep(15)
+                try:
+                    time.sleep(15)
+                except Interrupted:  # stopped while waiting for the host to come back
+                    log("stopped")
+                    return 0
 
 
 def maintain_args(actions):
