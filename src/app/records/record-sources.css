@@ -1,0 +1,21 @@
+.sources {
+  max-width: 52rem;
+}
+.sources li {
+  margin-block: 0.4rem;
+  overflow-wrap: anywhere;
+}
+.sources label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.4rem;
+}
+.sources textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 0.6rem;
+  font-family: monospace;
+}
+.sources button + button {
+  margin-inline-start: 0.5rem;
+}

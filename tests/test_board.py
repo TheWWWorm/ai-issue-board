@@ -153,6 +153,76 @@ class BoardCase(unittest.TestCase):
 
 
 class RecordShapes(BoardCase):
+    @unittest.skipUnless(shutil.which("git"), "Git is needed for the checkout")
+    def test_private_record_checkout_refresh_matches_local_records(self):
+        names = {r["path"] for r in CONFIG["records"]}
+        local, _ = self.board.records()
+        stale = self.by_title("Guests see a stale clock")["id"]
+        self.board.add_note(stale, "Imported decision")
+        remote = self.root / "upstream"
+        remote.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                                            *args], cwd=remote, stderr=subprocess.PIPE).decode().strip()
+
+        git("init", "--initial-branch=main")
+        for name in names:
+            if (self.root / name).is_file():
+                (self.root / name).rename(remote / name)
+        git("add", ".")
+        git("commit", "-m", "Original records")
+        commit = git("rev-parse", "HEAD")
+        (self.board.config_path).write_text(json.dumps({
+            **CONFIG, "record_checkout": {"repo": "example/private"},
+        }), encoding="utf-8")
+
+        run = subprocess.run
+
+        def local_remote(args, **kwargs):
+            return run([remote.as_uri() if arg == "https://github.com/example/private.git" else arg
+                        for arg in args], **kwargs)
+
+        with mock.patch("issue_lab.record_checkout.subprocess.run", side_effect=local_remote):
+            self.assertEqual(self.board.refresh_records(), {"commit": commit})
+            self.assertEqual(self.board.records()[0], local)
+            self.assertEqual(self.board.item(stale)["notes"][0]["text"], "Imported decision")
+
+            (remote / "audit-2026-11-10.md").write_text(
+                AUDIT.replace("Guests see a stale clock", "Guest clock dials go stale"), encoding="utf-8")
+            (remote / "fixes.md").unlink()
+            git("add", "-A")
+            git("commit", "-m", "Rename finding and remove fix record")
+            self.assertNotEqual(self.board.refresh_records()["commit"], commit)
+            self.assertEqual(self.board.item(stale)["source"], "gone")
+            self.assertNotEqual(self.by_title("Guest clock dials go stale")["id"], stale)
+            self.assertEqual(self.by_title("A failed overwrite can destroy the save")["status"], "new")
+            self.assertNotIn("fixes.md", self.board.record_snapshot(self.board.config())["files"])
+
+            remote.rename(self.root / "offline")
+            with self.assertRaisesRegex(boardlib.BoardError, "refresh failed"):
+                self.board.refresh_records()
+            self.assertEqual(self.by_title("Guest clock dials go stale")["source"], "record")
+            self.assertEqual(self.open_board().item(stale)["source"], "gone")
+
+    def test_source_settings_validate_edits_and_reparse_unchanged_files(self):
+        settings = self.board.record_settings()
+        records, version = settings["records"], settings["version"]
+        audit = records[0]
+
+        def save(records):
+            return self.board.save_records(records, version, lambda root, path: False)
+
+        with self.assertRaisesRegex(boardlib.BoardError, "repository-relative"):
+            save([{**audit, "path": "../outside.md"}])
+        with self.assertRaisesRegex(boardlib.BoardError, "Invalid pattern"):
+            save([{**audit, "sections": "["}])
+        save([{**audit, "label": "Updated audit"}, *records[1:]])
+        self.assertEqual(self.by_title("Guests see a stale clock")["record_label"], "Updated audit")
+        self.assertEqual(self.board.config()["github"], CONFIG["github"])
+        with self.assertRaisesRegex(boardlib.BoardError, "source list changed"):
+            save([])
+
     def test_priority_headings_become_findings(self):
         fixed = self.by_title("Loading an unreadable save can restart the campaign")
         self.assertEqual((fixed["status"], fixed["priority"], fixed["area"]), ("fixed", 1, "Saves"))

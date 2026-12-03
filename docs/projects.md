@@ -73,3 +73,28 @@ python board.py --project "../Board Rehearsal" serve --port 8794 --no-sync --syn
 Staging copies board data, pictures, the optional cached GitHub issues, the team database if present, and configured source records. It creates an independent project and leaves the source available to its existing clients. Repo-relative evidence links to other project files will need those files to open in the rehearsal. Changes made during rehearsal belong to the copy. To discard it, stop its server and remove that specific rehearsal directory.
 
 Before an eventual cutover, compare the merged IDs, fields, questions and bundles against the existing reader. Exercise a new issue, a two-worker claim, a message, an owner reply and its attachment on the copy. For production cutover, schedule one writer transition, take a fresh backup and bring the old project launcher and any direct Python callers onto this version together. The old engine launcher continues to operate independently during rehearsal.
+
+## Markdown from a private GitHub checkout
+
+On the host, add a top-level setting to the project's `sources.json` alongside its existing `records` array.
+
+```json
+"record_checkout": {"repo": "OWNER/REPOSITORY", "branch": "main"}
+```
+
+All configured Markdown paths then refer to that GitHub repository. Copy the original
+records array, including its paths, prefixes and parser options, to preserve finding IDs.
+Give the host a GitHub token with read access to that repository's contents through
+the `BOARD_RECORDS_GITHUB_TOKEN` environment variable in the host process. Git also
+supports an existing HTTPS credential helper when the variable is unset.
+
+The host maintains a shallow bare checkout and a snapshot of the configured Markdown
+files under `.dev/board/`. It refreshes on startup and at the `--sync-minutes` interval
+(default 10 minutes). The **Sources** page shows the current commit, missing files and
+finding counts. Edit the existing JSON array on that page, then use **Refresh checkout**
+when adding a new path. For a terminal-only refresh, run
+`python board.py --project PROJECT sync-records`.
+
+A failed refresh retains the last complete snapshot. The host logs scheduled refresh
+errors, and the Sources page reports errors for manual refreshes. The checkout content
+is private project data and the configured record files are visible to board clients.

@@ -314,6 +314,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.team.activity()
         if method == "GET" and rest == ["rev"]:
             return {"rev": board.rev()}
+        if rest == ["sources"]:
+            if method == "GET":
+                return board.record_settings()
+            if method == "PATCH":
+                body = self.payload()
+                return board.save_records(body.get("records"), body.get("version"), self.workspace.private_path)
+        if method == "POST" and rest == ["sources", "refresh"]:
+            return board.refresh_records()
         if method == "POST" and rest == ["sync"]:
             return {**board.sync(), "rev": board.rev()}
         if method == "POST" and rest == ["files"]:
@@ -396,17 +404,32 @@ class Handler(BaseHTTPRequestHandler):
 
     def file_page(self, relative: str):
         """Read-only view of a text file inside the repository, with line anchors."""
+        config = self.board.config()
+        if config.get("record_checkout") and any(r["path"] == relative for r in config.get("records", [])):
+            text = self.board.record_snapshot(config).get("files", {}).get(relative)
+            if text is None:
+                return self.json({"error": "this record is missing from the checkout"}, 404)
+            return self.render_file(relative, text)
         root = self.board.root
         path = (root / relative).resolve()
         inside = path.is_relative_to(root) and path.is_file()
         parts = path.relative_to(root).parts if inside else ()
-        if (not inside or self.workspace.private_path(root, path) or ".git" in parts or any(SECRET_NAMES.search(part) for part in parts)
+        # macOS and Windows may resolve differently cased names to the same cache.
+        cache = (self.board.cache_dir / "records.git").resolve().as_posix().casefold()
+        located = path.as_posix().casefold()
+        if (not inside or self.workspace.private_path(root, path) or ".git" in parts
+                or located == self.board.record_cache.resolve().as_posix().casefold()
+                or located.startswith(cache + "/")
+                or any(SECRET_NAMES.search(part) for part in parts)
                 or path.suffix.lower() not in TEXT_SUFFIXES or path.stat().st_size > 4_000_000):
             return self.json({"error": "this file is not shown"}, 404)
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        return self.render_file("/".join(parts), path.read_text(encoding="utf-8", errors="replace"))
+
+    def render_file(self, title: str, text: str):
+        lines = text.splitlines()
         rows = "".join(f'<div class="l" id="L{n}"><i>{n}</i><span>{html.escape(line)}</span></div>'
                        for n, line in enumerate(lines, 1))
-        page = FILE_PAGE % {"title": html.escape("/".join(parts)), "rows": rows}
+        page = FILE_PAGE % {"title": html.escape(title), "rows": rows}
         return self.reply(200, page.encode("utf-8"), "text/html; charset=utf-8")
 
     def do_GET(self):
@@ -455,13 +478,13 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
           host: str = "127.0.0.1", token: str | None = None, networks=()) -> None:
     server = make_server(board, port, workspace, additional, host, token, networks)
 
-    def keep_synced(board):
+    def keep_synced(refresh):
         first = True
         while True:
             if not first or sync_first:
                 try:
-                    board.sync()
-                except BoardError as error:
+                    refresh()
+                except (BoardError, OSError) as error:
                     print(error, file=sys.stderr)
             first = False
             if minutes <= 0:
@@ -472,7 +495,9 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
     for project in registry.projects():
         project_board, _ = registry.resolve(project["slug"])
         if project_board.config().get("github", {}).get("repo"):
-            threading.Thread(target=keep_synced, args=(project_board,), daemon=True).start()
+            threading.Thread(target=keep_synced, args=(project_board.sync,), daemon=True).start()
+        if project_board.config().get("record_checkout"):
+            threading.Thread(target=keep_synced, args=(project_board.refresh_records,), daemon=True).start()
     print(f"Issue board: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C stops it)", flush=True)
     if not loopback(host):
         trusted = ", ".join(map(str, server.RequestHandlerClass.networks))

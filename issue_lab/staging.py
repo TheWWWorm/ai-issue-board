@@ -18,7 +18,10 @@ def stage(board, destination):
     paths = [board.data, board.config_path, board.cache_dir / "github.json",
              board.data.parent / "issue-board-ids.json"]
     paths.extend(board.root / name for name in (config.get("changelog"), config.get("test_catalog")) if name)
-    paths.extend(board.root / entry["path"] for entry in config.get("records", []))
+    if config.get("record_checkout"):
+        paths.append(board.record_cache)
+    else:
+        paths.extend(board.root / entry["path"] for entry in config.get("records", []))
     paths.extend(path for path in board.images_dir.glob("*") if IMAGE_NAME.fullmatch(path.name))
     rev = board.rev()
     destination.parent.mkdir(parents=True, exist_ok=True)

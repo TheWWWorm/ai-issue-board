@@ -695,3 +695,21 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await expect(question.getByRole('link', { name: 'UE4Minidump.dmp' })).toBeVisible();
   await expect(question.getByRole('button', { name: 'Remove UE4Minidump.dmp' })).toHaveCount(0);
 });
+
+test('edit and reload the project Markdown source list', async ({ host, page, request }) => {
+  await page.goto(host);
+  await page.getByRole('link', { name: 'Sources', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Markdown sources' })).toBeVisible();
+  const editor = page.getByLabel('Record list (JSON)');
+  const records = [{
+    path: 'reviews/audit.md', prefix: 'AUD', label: 'External audit', shapes: ['priority-headings'],
+  }];
+  await editor.fill(JSON.stringify(records));
+  await page.getByRole('button', { name: 'Save sources' }).click();
+  await expect(page.getByRole('status')).toHaveText('Sources saved.');
+  await expect(page.getByText('reviews/audit.md · Missing')).toBeVisible();
+  const stored = await request.get(host + '/api/sources');
+  expect((await stored.json()).records).toEqual(records);
+  await page.reload();
+  await expect(editor).toHaveValue(JSON.stringify(records, null, 2));
+});

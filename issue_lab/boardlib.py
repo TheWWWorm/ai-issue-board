@@ -25,6 +25,7 @@ import copy
 import difflib
 from uuid import uuid4
 from .locking import exclusive
+from .record_checkout import fetch_records, record_path
 import hashlib
 import json
 import mimetypes
@@ -379,6 +380,7 @@ class Board:
         self.fetch = fetch
         self.sync_error = ""
         self._memo: dict = {}
+        self._record_memo: dict = {}
         self._merged: tuple | None = None
 
     # -- cached reads -------------------------------------------------------
@@ -408,6 +410,92 @@ class Board:
     def config(self) -> dict:
         return self._read(self.config_path, json.loads, {})
 
+    @property
+    def record_cache(self) -> Path:
+        return self.cache_dir / "records.json"
+
+    def record_snapshot(self, config: dict) -> dict:
+        if not config.get("record_checkout"):
+            return {}
+        snapshot = self._read(self.record_cache, json.loads, {})
+        return snapshot if snapshot.get("checkout") == config["record_checkout"] else {}
+
+    def record_settings(self) -> dict:
+        config = self.config()
+        snapshot = self.record_snapshot(config)
+        records = config.get("records", [])
+        checkout = config.get("record_checkout")
+        public_checkout = {k: checkout[k] for k in ("repo", "branch") if k in checkout} if isinstance(checkout, dict) else None
+        version = hashlib.sha256(json.dumps([checkout, records], sort_keys=True).encode()).hexdigest()
+        return {"records": records, "version": version, "checkout": public_checkout, "commit": snapshot.get("commit", "")}
+
+    def save_records(self, records, version, private_path) -> dict:
+        with self._write_lock():
+            config = self.config()
+            if version != self.record_settings()["version"]:
+                raise BoardError("The source list changed. Reload it before saving.")
+            if not isinstance(records, list):
+                raise BoardError("Records must be a JSON array")
+            prefixes = {"Q", "GH", self.prefix}
+            for record in records:
+                if not isinstance(record, dict):
+                    raise BoardError("Each record must be a JSON object")
+                path, prefix = record.get("path"), record.get("prefix")
+                if not record_path(path) or any(SECRET_NAMES.search(part) for part in path.split("/")):
+                    raise BoardError("Use a repository-relative Markdown path for each record")
+                if not config.get("record_checkout"):
+                    target = (self.root / path).resolve()
+                    if (not target.is_relative_to(self.root) or private_path(self.root, target)
+                            or any(part == ".git" or SECRET_NAMES.search(part)
+                                   for part in target.relative_to(self.root).parts)
+                            or not record_path(target.relative_to(self.root).as_posix())
+                            or target.is_dir()):
+                        raise BoardError("Record paths must name Markdown files inside this project")
+                    if target.is_file() and target.stat().st_size > 4_000_000:
+                        raise BoardError("Markdown records must be at most 4 MB")
+                if not isinstance(prefix, str) or not re.fullmatch(r"[A-Z][A-Z0-9]{0,15}", prefix) or prefix in prefixes:
+                    raise BoardError("Each record needs a distinct uppercase prefix, separate from the manual prefix, GH and Q")
+                prefixes.add(prefix)
+                shapes = record.get("shapes", [])
+                if not isinstance(shapes, list) or not all(
+                    shape in ("priority-headings", "tables", "numbered", "bullets") for shape in shapes
+                ):
+                    raise BoardError(f"Invalid record shapes for {prefix}")
+                for key in ("label", "sections", "open", "bullet_sections", "done", "resolves", "area", "default_status"):
+                    if key in record and not isinstance(record[key], str):
+                        raise BoardError(f"{prefix} {key} must be a string")
+                try:
+                    parse_record(record, "")
+                except re.error as error:
+                    raise BoardError(f"Invalid pattern for {prefix}: {error}") from error
+            config = {**config, "records": records}
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            self._replace(self.config_path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+            return self.record_settings()
+
+    def refresh_records(self) -> dict:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        with exclusive(self.cache_dir / "records.guard"):
+            config = self.config()
+            checkout = config.get("record_checkout")
+            if not checkout:
+                raise BoardError("No Markdown checkout configured")
+            paths = {record["path"] for record in config.get("records", [])}
+            try:
+                commit, files = fetch_records(self.cache_dir / "records.git", checkout, paths)
+            except ValueError as error:
+                raise BoardError(str(error)) from error
+            except (OSError, subprocess.SubprocessError) as error:
+                raise BoardError("Markdown checkout refresh failed. Check Git, repository access and branch on the host.") from error
+            with self._write_lock():
+                current = self.config()
+                if current.get("record_checkout") != checkout or {r["path"] for r in current.get("records", [])} != paths:
+                    raise BoardError("Markdown sources changed during refresh. Refresh again.")
+                snapshot = {"checkout": checkout, "commit": commit, "files": files}
+                if snapshot != self.record_snapshot(current):
+                    self._replace(self.record_cache, json.dumps(snapshot, ensure_ascii=False))
+            return {"commit": commit}
+
     def changelog(self) -> dict[int, list[str]]:
         def scan(text):
             release, found = "Unreleased", {}
@@ -434,12 +522,21 @@ class Board:
 
     def records(self) -> tuple[list[dict], list[dict]]:
         """(findings, per-record summary). Missing record files are reported, not fatal."""
-        records = self.config().get("records", [])
+        config = self.config()
+        records = config.get("records", [])
+        snapshot = self.record_snapshot(config).get("files", {})
         by_prefix, summary = {}, []
         for record in records:
-            path = self.root / record["path"]
-            # Copies, so merging a fix record never alters the memoized parse.
-            parsed = self._read(path, lambda text, r=record: parse_record(r, text), None)
+            name = record["path"]
+            text = snapshot.get(name) if config.get("record_checkout") else self._read(self.root / name, str, None)
+            # Key by prefix as multiple records may parse the same file with different options.
+            key = record["prefix"]
+            hit = self._record_memo.get(key)
+            if hit and hit[0] == record and hit[1] is text:
+                parsed = hit[2]
+            else:
+                parsed = parse_record(record, text) if text is not None else None
+                self._record_memo[key] = (record, text, parsed)
             by_prefix[record["prefix"]] = [dict(item) for item in parsed or []]
             summary.append({"prefix": record["prefix"], "label": record.get("label", record["prefix"]),
                             "path": record["path"], "missing": parsed is None})
@@ -464,7 +561,10 @@ class Board:
         """Changes whenever anything the board shows could have changed."""
         paths = [self.data, self.cache_dir / "github.json", self.config_path]
         config = self.config()
-        paths += [self.root / r["path"] for r in config.get("records", [])]
+        if config.get("record_checkout"):
+            paths.append(self.record_cache)
+        else:
+            paths += [self.root / r["path"] for r in config.get("records", [])]
         paths += [self.root / config[k] for k in ("changelog", "test_catalog") if config.get(k)]
         parts = []
         for path in paths:
@@ -547,12 +647,14 @@ class Board:
         return row
 
     def snapshot(self) -> dict:
+        rev = self.rev()
         github, (_, records) = self.github(), self.records()
         return {
-            "rev": self.rev(), "items": [self.light(item) for item in self.items().values()],
+            "rev": rev, "items": [self.light(item) for item in self.items().values()],
             "bundles": self.overlay()["bundles"], "questions": self.questions(),
             "meta": {"project": self.config().get("name", self.root.name), "repo": self.config().get("github", {}).get("repo", ""), "synced": github.get("at", ""),
                      "via": github.get("via", ""), "sync_error": self.sync_error, "records": records,
+                     "record_commit": self.record_snapshot(self.config()).get("commit", ""),
                      "stale_server": code_digest() != self.started_code,
                      "statuses": STATUSES, "types": TYPES},
         }
@@ -605,7 +707,7 @@ class Board:
     # -- sync ---------------------------------------------------------------
 
     def sync(self) -> dict:
-        """Refresh the GitHub cache. Records need no sync: they are read when they change."""
+        """Refresh the GitHub issues cache."""
         repo = self.config().get("github", {}).get("repo")
         if not repo:
             raise BoardError("sources.json names no GitHub repository")

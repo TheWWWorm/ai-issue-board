@@ -69,6 +69,8 @@ export interface Snapshot {
     types: string[];
     stale_server: boolean;
     sync_error: string;
+    record_commit: string;
+    records: { prefix: string; label: string; path: string; missing: boolean; count: number }[];
   };
 }
 export interface Project {

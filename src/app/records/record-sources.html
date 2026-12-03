@@ -1,0 +1,50 @@
+<section class="sources">
+  <h1>Markdown sources</h1>
+  @if (settings(); as current) {
+    @if (current.checkout; as checkout) {
+      <p>
+        <strong>{{ checkout.repo }}</strong> · {{ checkout.branch || 'main' }} ·
+        {{ commit() ? commit().slice(0, 12) : 'Awaiting first refresh' }}
+      </p>
+      <button type="button" [disabled]="busy()" (click)="refreshCheckout()">
+        Refresh checkout
+      </button>
+    } @else {
+      <p>Records are read from this project's local files.</p>
+    }
+    <ul>
+      @for (record of store.board()?.meta?.records ?? []; track record.prefix) {
+        <li>
+          <strong>{{ record.prefix }}</strong> {{ record.label }} ·
+          @if (record.missing) {
+            {{ record.path }} · Missing
+          } @else {
+            <a [href]="recordLink(record.path)">{{ record.path }}</a> · {{ record.count }} findings
+          }
+        </li>
+      } @empty {
+        <li>No Markdown sources configured.</li>
+      }
+    </ul>
+    <form (submit)="$event.preventDefault(); save()">
+      <label for="record-settings">Record list (JSON)</label>
+      <textarea
+        #editor
+        id="record-settings"
+        name="records"
+        rows="16"
+        spellcheck="false"
+        [value]="draft"
+        [disabled]="busy()"
+        (input)="draft = editor.value"
+      ></textarea>
+      <button type="submit" [disabled]="busy()">Save sources</button>
+      <button type="button" [disabled]="busy()" (click)="load()">Reload source list</button>
+    </form>
+  } @else if (busy()) {
+    <p>Loading sources…</p>
+  } @else {
+    <button type="button" (click)="load()">Retry loading sources</button>
+  }
+  <p role="status">{{ message() }}</p>
+</section>

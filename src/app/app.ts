@@ -4,6 +4,7 @@ import { Icon } from './icon';
 import { TaskBoard } from './tasks/task-board';
 import { Collaboration } from './team/collaboration';
 import { Records } from './records/records';
+import { RecordSources } from './records/record-sources';
 import { TaskDialog } from './tasks/task-dialog';
 
 const navigation = [
@@ -12,11 +13,12 @@ const navigation = [
   { name: 'Workers', key: 'workers', icon: 'users-round' },
   { name: 'Questions', key: 'questions', icon: 'circle-help' },
   { name: 'Bundles', key: 'bundles', icon: 'layers-3' },
+  { name: 'Sources', key: 'sources', icon: 'folder-open' },
   { name: 'Activity', key: 'activity', icon: 'activity' },
 ];
 @Component({
   selector: 'app-root',
-  imports: [Icon, TaskBoard, Collaboration, Records, TaskDialog],
+  imports: [Icon, TaskBoard, Collaboration, Records, RecordSources, TaskDialog],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

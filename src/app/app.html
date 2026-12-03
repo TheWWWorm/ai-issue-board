@@ -116,6 +116,9 @@
           @case ('messages') {
             <lab-collaboration view="messages" />
           }
+          @case ('sources') {
+            <lab-record-sources />
+          }
           @default {
             <lab-records [view]="tab()" />
           }
