@@ -1,0 +1,105 @@
+import contextlib
+import io
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from issue_lab.boardlib import Board
+from issue_lab.cli import main
+from issue_lab.server import make_server
+
+AGENT = """import sys, pathlib
+task = sys.stdin.read()
+if "Do nothing" in task:
+    print("Nothing to change: this needs the owner's decision")
+else:
+    pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
+    print("Fix the greeting\\n\\nChanged CHANGELOG.md.")
+"""
+
+
+def git(cwd, *argv):
+    return subprocess.run(["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class MaintainerWorker(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.origin = root / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.origin)], check=True)
+        seed = root / "seed"
+        subprocess.run(["git", "clone", "-q", str(self.origin), str(seed)], check=True, capture_output=True)
+        for key, value in (("user.email", "t@example.invalid"), ("user.name", "Test")):
+            git(seed, "config", key, value)
+        (seed / "README.md").write_text("hello\n")
+        git(seed, "add", "README.md")
+        git(seed, "commit", "-q", "-m", "start")
+        git(seed, "push", "-q", "origin", "main")
+        self.board = Board(root / "project")
+        server = make_server(self.board, 0, root / "workspace")
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.url = f"http://127.0.0.1:{server.server_port}"
+        self.agent = root / "agent.py"
+        self.agent.write_text(AGENT)
+        self.clone = root / "work" / "clone"
+        self.env_patch = unittest.mock.patch.dict("os.environ", {"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                                                                 "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.invalid"})
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
+
+    def maintain(self, *extra):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = main(["team", "--url", self.url, "--worker", "board-dev", "maintain", "--project", "project",
+                         "--repo", str(self.origin), "--clone", str(self.clone), "--exec", f'"{sys.executable}" "{self.agent}"',
+                         "--once", *extra])
+        return code, err.getvalue()
+
+    def test_passing_change_is_published_and_the_issue_marked_fixed(self):
+        ident = self.board.add_manual("Greeting is wrong", "Fix it", "bug")["id"]
+        code, err = self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "pass"')
+        self.assertEqual(code, 0, err)
+        item = self.board.item(ident)
+        self.assertEqual(item["status"], "fixed")
+        self.assertFalse(item.get("worker"))
+        self.assertIn("pushed", item["notes"][-2]["text"])
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Fix the greeting")
+
+    def test_failing_check_publishes_nothing(self):
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        before = git(self.origin, "rev-parse", "main")
+        self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "raise SystemExit(1)"')
+        self.assertEqual(git(self.origin, "rev-parse", "main"), before)
+        item = self.board.item(ident)
+        self.assertEqual(item["status"], "new")
+        self.assertTrue(any("nothing was published" in n["text"] for n in item["notes"]))
+
+    def test_no_change_is_not_retried_until_someone_responds(self):
+        ident = self.board.add_manual("Do nothing yet", "", "feature")["id"]
+        self.maintain()
+        attempts = sum("Working on this" in n["text"] for n in self.board.item(ident)["notes"])
+        self.maintain()
+        self.assertEqual(sum("Working on this" in n["text"] for n in self.board.item(ident)["notes"]), attempts)
+        self.board.add_note(ident, "Go ahead with option A", "owner")
+        self.maintain()
+        self.assertEqual(sum("Working on this" in n["text"] for n in self.board.item(ident)["notes"]), attempts + 1)
+
+    def test_local_publish_keeps_commits_in_the_clone(self):
+        self.board.add_manual("Greeting is wrong", "", "bug")
+        before = git(self.origin, "rev-parse", "main")
+        self.maintain()
+        self.assertEqual(git(self.origin, "rev-parse", "main"), before)
+        self.assertEqual(git(self.clone, "log", "-1", "--format=%s"), "Fix the greeting")
+
+
+import unittest.mock  # noqa: E402
+
+if __name__ == "__main__":
+    unittest.main()

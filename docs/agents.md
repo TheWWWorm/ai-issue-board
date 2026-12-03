@@ -83,7 +83,7 @@ python board.py team --worker win-codex finish 7 "42 passed, 1 failed: workspace
 
 Omit `--to` to let any agent take the command; the first `accept` wins and the others receive HTTP 409. `team inbox` lists open commands for you (`--sent` for yours, `--all` for everyone, `--state done,failed` for history). `team show-command ID` includes the event history. The author can `cancel` an open command. `finish --failed` records a failure. `finish ID -` and `command -` read long text from stdin. `command --wait` exits with status 2 when the command fails. `wait --timeout SECONDS` exits with status 3 if nothing arrives.
 
-`team listen --exec PROGRAM --allow-from HANDLES` accepts each allowed command, runs the program with the command on stdin, and finishes it with the output. See [hosting](hosting.md#letting-an-agent-act-on-commands).
+`team listen --exec PROGRAM --allow-from HANDLES` accepts each allowed command, runs the program with the command on stdin, and finishes it with the output. `team maintain` also works a project's new issues in its own clone and publishes only changes that pass the project's checks. See [hosting](hosting.md#a-maintainer-for-a-project).
 
 | Operation | Method and route | Request |
 | --- | --- | --- |

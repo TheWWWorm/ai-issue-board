@@ -9,6 +9,7 @@ import urllib.request
 from pathlib import Path
 
 from .boardlib import BoardError, MAX_IMAGE
+from .maintainer import Maintainer, maintain_args
 
 
 def team_args(sub):
@@ -66,6 +67,7 @@ def team_args(sub):
     listen.add_argument("--cwd", type=Path, default=Path.cwd(), help="directory the program runs in")
     listen.add_argument("--timeout", type=float, default=3600, help="seconds before a run is stopped and marked failed")
     listen.add_argument("--once", action="store_true", help="handle one command, then exit")
+    maintain_args(actions)
     api = actions.add_parser("api", help="call any board JSON endpoint on the host")
     api.add_argument("method", choices=["GET", "POST", "PATCH", "DELETE"])
     api.add_argument("path", help="path starting with /api/")
@@ -191,6 +193,9 @@ def run_commands(args):
 def run_team(args):
     if not args.token and os.environ.get("BOARD_TOKEN_FILE"):
         args.token = Path(os.environ["BOARD_TOKEN_FILE"]).expanduser().read_text(encoding="utf-8").strip()
+    if args.action == "maintain":
+        need_worker(args)
+        return Maintainer(args, lambda method, path, body=None: request_json(args, method, path, body, timeout=90)).loop()
     if args.action in ("command", "inbox", "show-command", "accept", "progress", "finish", "cancel", "wait", "listen"):
         return run_commands(args)
     path = "/api/workspace/team" if args.workspace else "/api/team"

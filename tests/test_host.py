@@ -143,3 +143,47 @@ class BootRestart(unittest.TestCase):
                 mock.patch.object(host, "alive", return_value=False):
             host.restart()
         self.assertEqual(signalled, [(4242, 15)])
+
+
+class Supervisor(unittest.TestCase):
+    """host.py run keeps the server and configured workers running, following config.json and the release."""
+
+    FAKE = "import os, sys, time, pathlib\npathlib.Path(os.environ['TRACE']).open('a').write(pathlib.Path(os.path.realpath(__file__)).parent.name + ' ' + ' '.join(sys.argv[1:4]) + '\\n')\ntime.sleep(600)\n"
+
+    def test_children_follow_config_and_release(self):
+        import os
+        import sys
+        import time
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(home, ignore_errors=True))
+        for release in ("one", "two"):
+            (home / "releases" / release).mkdir(parents=True)
+            (home / "releases" / release / "board.py").write_text(self.FAKE)
+        (home / "current").symlink_to(home / "releases" / "one")
+        trace = home / "trace.txt"
+        config = {"python": sys.executable, "node_bin": str(Path(sys.executable).parent), "port": 1}
+        host = host_module.Host(home)
+        host.save(host.config_path, config)
+        env = {**os.environ, "TRACE": str(trace)}
+        proc = subprocess.Popen([sys.executable, str(Path(host_module.__file__)), "--home", str(home), "run"], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+
+        def lines(count):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                found = trace.read_text().splitlines() if trace.exists() else []
+                if len(found) >= count:
+                    return found
+                time.sleep(0.2)
+            self.fail(f"expected {count} starts, saw {trace.read_text() if trace.exists() else 'none'}")
+
+        self.assertEqual(lines(1), ["one --project " + str(host.home / "data" / "hub") + " serve"])
+        host.save(host.config_path, {**config, "workers": [{"worker": "board-dev", "args": ["maintain", "--once"]}]})
+        self.assertEqual(lines(2)[1], "one team --url http://127.0.0.1:1")
+        link = home / "current.tmp"
+        link.symlink_to(home / "releases" / "two")
+        os.replace(link, home / "current")
+        self.assertEqual(sorted(l.split()[0] for l in lines(4)[2:]), ["two", "two"])
+        proc.terminate()
+        self.assertEqual(proc.wait(20), 0)

@@ -126,10 +126,15 @@ class Host:
         stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
         destination = self.backups / f"{stamp}-{label[:12]}"
         destination.mkdir(parents=True, exist_ok=True)
-        for source in self.data.rglob("*"):
+        roots = [(self.data, destination)]
+        for index, project in enumerate(self.config().get("projects", [])):
+            folder = Path(project) / ".issue-board"
+            if folder.is_dir():
+                roots.append((folder, destination / "projects" / f"{index}-{Path(project).name}"))
+        files = [(source, target / source.relative_to(root)) for root, target in roots for source in root.rglob("*")]
+        for source, copy in files:
             if not source.is_file() or re.search(r"\.sqlite3-(wal|shm|journal)$", source.name):
                 continue
-            copy = destination / source.relative_to(self.data)
             copy.parent.mkdir(parents=True, exist_ok=True)
             if source.suffix == ".sqlite3":
                 with contextlib.closing(sqlite3.connect(source)) as src, contextlib.closing(sqlite3.connect(copy)) as dst:
@@ -179,10 +184,17 @@ class Host:
         # -a: all conditions must hold (lsof ORs them otherwise and would list every process we own).
         listed = self.run("lsof", "-a", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-u", str(os.getuid()),
                           check=False, quiet=True).stdout.split()
+        # The supervisor's parent of the listening server, which launchd restarts with the current bin/host.py.
+        for pid in list(listed):
+            parent = self.run("ps", "-o", "ppid=", "-p", pid, check=False, quiet=True).stdout.strip()
+            if parent.isdigit() and parent != "1":
+                listed.append(parent)
         mine = []
         for pid in {int(p) for p in listed if p.isdigit()}:
             command = self.run("ps", "-o", "command=", "-p", str(pid), check=False, quiet=True).stdout
-            if "board.py" in command and " serve " in command and str(self.home) in command:
+            serving = "board.py" in command and " serve " in command
+            supervising = "host.py" in command and command.rstrip().endswith(" run")
+            if (serving or supervising) and str(self.home) in command:
                 mine.append(pid)
         return sorted(mine)
 
@@ -269,24 +281,29 @@ class Host:
                 self.save(self.state_path, state)
                 return 1
             ok = self.switch(commit)
-            if ok:
-                self.refresh_updater(commit)
+            if ok and self.refresh_updater(commit):
+                self.restart()  # start the supervisor from the adopted copy
+                if not self.healthy():
+                    log("the adopted updater did not bring the host back; restoring the previous copy")
+                    shutil.copy2(self.home / "bin" / "host.py.prev", self.home / "bin" / "host.py")
+                    self.restart()
+                    ok = self.healthy()
             self.prune()
             return 0 if ok else 1
 
-    def refresh_updater(self, commit: str) -> None:
+    def refresh_updater(self, commit: str) -> bool:
         """Adopt the updater from a release that passed its tests and health check (no sudo needed later).
 
         launchd only ever starts bin/host.py, so fixes to the updater and service arguments arrive
         with normal updates. The replaced copy stays as bin/host.py.prev."""
         source, target = self.releases / commit / "deploy" / "host.py", self.home / "bin" / "host.py"
         if not source.exists() or (target.exists() and target.read_bytes() == source.read_bytes()):
-            return
+            return False
         check = self.run(self.config()["python"], "-c", "import ast,sys; ast.parse(open(sys.argv[1]).read())", source,
                          check=False, quiet=True)
         if check.returncode:
             log(f"kept the current updater: {source} does not parse")
-            return
+            return False
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             shutil.copy2(target, target.with_suffix(".py.prev"))
@@ -294,6 +311,7 @@ class Host:
         shutil.copy2(source, temp)
         os.replace(temp, target)
         log(f"updater refreshed from {commit[:12]}")
+        return True
 
     def rollback(self) -> int:
         with self.locked():
@@ -316,12 +334,78 @@ class Host:
                 "--token-file", str(self.home / "token")]
         for network in cfg.get("allow_networks", []):
             argv += ["--allow-network", network]
+        for project in cfg.get("projects", []):
+            argv += ["--with-project", project]
         return argv
 
-    def exec_server(self) -> None:
-        argv = self.serve_argv()
+    def worker_argv(self, worker: dict) -> list:
+        cfg = self.config()
+        return [cfg["python"], str(self.current / "board.py"), "team", "--url", f"http://127.0.0.1:{cfg['port']}",
+                "--worker", worker["worker"], *map(str, worker["args"])]
+
+    def supervise(self) -> int:
+        """Run the board server and the configured workers; follow config.json and the current release.
+
+        launchd starts only this process, so adding a worker or changing a setting needs no root."""
+        import signal
         os.chdir(self.home)
-        os.execve(argv[0], argv, self.env())
+        children: dict = {}  # key -> [argv, process, restart_after]
+        stopping = []
+
+        def stop(*_):
+            stopping.append(True)
+
+        import threading
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, stop)
+            signal.signal(signal.SIGINT, stop)
+        release = None
+        while not stopping:
+            try:
+                wanted = {"server": self.serve_argv()}
+                for worker in self.config().get("workers", []):
+                    if worker.get("enabled", True):
+                        wanted["worker:" + worker["worker"]] = self.worker_argv(worker)
+            except (OSError, ValueError, KeyError) as error:
+                log(f"config.json unreadable, keeping what runs: {error}")
+                wanted = {k: v[0] for k, v in children.items()}
+            now_release = os.path.realpath(self.current)
+            changed_release = release is not None and now_release != release
+            release = now_release
+            for key, (argv, proc, _) in list(children.items()):
+                if changed_release or wanted.get(key) != argv:
+                    self.end(proc)
+                    del children[key]
+            for key, argv in wanted.items():
+                entry = children.get(key)
+                if entry and entry[1] and entry[1].poll() is None:
+                    continue
+                if entry and entry[1] and entry[1].poll() is not None and entry[2] is None:
+                    log(f"{key} exited with {entry[1].returncode}")
+                    entry[2] = time.monotonic() + (2 if key == "server" else 30)
+                if entry and entry[2] and time.monotonic() < entry[2]:
+                    continue
+                out = None
+                if key != "server":
+                    self.logs.mkdir(parents=True, exist_ok=True)
+                    out = open(self.logs / f"{key.replace(':', '-')}.log", "a")
+                log(f"starting {key}")
+                proc = subprocess.Popen(argv, env=self.env(), stdout=out, stderr=subprocess.STDOUT if out else None,
+                                        cwd=self.home)
+                children[key] = [argv, proc, None]
+            time.sleep(1)
+        for _, proc, _ in children.values():
+            self.end(proc)
+        return 0
+
+    @staticmethod
+    def end(proc) -> None:
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
 
     def status(self) -> int:
         state, cfg = self.state(), self.config()
@@ -488,16 +572,20 @@ def write_boot_script(host: Host, cfg: dict) -> Path:
     return script
 
 
-def install_agent(host: Host, args) -> int:
-    """Optional: keep a listener on this machine that hands accepted commands to a local agent CLI."""
-    cfg = host.config()
-    argv = [cfg["python"], host.current / "board.py", "team", "--url", f"http://127.0.0.1:{cfg['port']}",
-            "--worker", args.worker, "listen", "--exec", args.exec_, "--allow-from", args.allow_from, "--cwd", args.cwd]
-    subprocess.run([cfg["python"], host.current / "board.py", "team", "--url", f"http://127.0.0.1:{cfg['port']}",
-                    "--workspace", "--worker", args.worker, "join", "--kind", "agent"], check=True, env=host.env())
-    load(write_agent(AGENT_LABEL, argv, host, {"RunAtLoad": True, "KeepAlive": True, "ThrottleInterval": 30,
-                                               "WorkingDirectory": str(args.cwd)}), AGENT_LABEL)
-    log(f"listener {args.worker} running; log at {host.logs / 'agent.log'}")
+def workers(host: Host, args) -> int:
+    """Workers run under the host's supervisor, which follows config.json: no launchd change, no sudo."""
+    cfg = json.loads(host.config_path.read_text())
+    listed = [w for w in cfg.get("workers", []) if w["worker"] != getattr(args, "name", None)]
+    if args.action == "add":
+        extra = args.args[1:] if args.args[:1] == ["--"] else args.args
+        if not extra:
+            raise SystemExit("give the team action and its options after --, for example: -- listen --exec ...")
+        listed.append({"worker": args.name, "args": extra})
+    if args.action in ("add", "remove"):
+        cfg["workers"] = listed
+        host.save(host.config_path, cfg)
+        log(f"{args.action}ed {args.name}; the supervisor applies it within a few seconds (log: {host.logs / ('worker-' + args.name + '.log')})")
+    print(json.dumps(cfg.get("workers", []), indent=2))
     return 0
 
 
@@ -534,11 +622,10 @@ def main(argv=None) -> int:
     sub.add_parser("status")
     sub.add_parser("run", help="start the board server with the configured settings (used by launchd)")
     sub.add_parser("restart", help="restart the board server after changing config.json")
-    agent = sub.add_parser("agent", help="install a listener that runs a local agent CLI on received commands")
-    agent.add_argument("--worker", required=True)
-    agent.add_argument("--exec", dest="exec_", required=True, help='for example "claude -p" or "codex exec -"')
-    agent.add_argument("--allow-from", required=True)
-    agent.add_argument("--cwd", type=Path, required=True, help="repository the agent works in")
+    worker = sub.add_parser("worker", help="add, remove or list board workers the host keeps running")
+    worker.add_argument("action", choices=("add", "remove", "list"))
+    worker.add_argument("name", nargs="?", help="worker handle")
+    worker.add_argument("args", nargs=argparse.REMAINDER, help="for add: -- TEAM-ACTION OPTIONS (for example -- maintain ...)")
     sub.add_parser("uninstall", help="remove the launchd services (keeps data)")
     args = parser.parse_args(argv)
     host = Host(args.home)
@@ -550,12 +637,14 @@ def main(argv=None) -> int:
         if args.command == "rollback":
             return host.rollback()
         if args.command == "run":
-            host.exec_server()
+            return host.supervise()
         if args.command == "restart":
             host.restart()
             return host.status()
-        if args.command == "agent":
-            return install_agent(host, args)
+        if args.command == "worker":
+            if args.action != "list" and not args.name:
+                raise SystemExit("name the worker")
+            return workers(host, args)
         if args.command == "uninstall":
             return uninstall(host, args)
         return host.status()
