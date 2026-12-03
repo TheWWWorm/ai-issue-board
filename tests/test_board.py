@@ -577,7 +577,7 @@ class Server(BoardCase):
         self.assertEqual(json.loads(self.call("PATCH", "/api/questions/Q-1", {"detach": ["GH-7"]})[1])["items"], ["GH-8"])
         self.assertEqual(json.loads(self.call("PATCH", "/api/questions/Q-1", {"closed": True})[1])["state"], "closed")
         # Pictures: pasted or dropped on the page, uploaded as base64 JSON, then attached to a reply or an entry.
-        for script in ("function attacher(", "'paste'", "'drop'", "/api/images", "images})", "shots(reply.images)",
+        for script in ("function attacher(", "'paste'", "'drop'", "/api/files", "images, ...", "shots(reply.images)",
                        "shots(q.images)", "base + '/images'"):
             self.assertIn(script, page)
         data = "data:image/png;base64," + base64.b64encode(PNG).decode()
@@ -596,6 +596,36 @@ class Server(BoardCase):
         status, text = self.call("POST", "/api/items/GH-7/images", {"files": [name], "by": "owner"})
         self.assertEqual((status, [i["file"] for i in json.loads(text)["images"]]), (200, [name]))
         self.assertEqual(json.loads(self.call("DELETE", "/api/items/GH-7/images/0")[1])["images"], [])
+
+    def test_file_attachments_view_download_and_deduplicate(self):
+        def upload(name, content):
+            return self.call("POST", "/api/files", {"name": name, "data": base64.b64encode(content).decode()})
+
+        code, result = upload("CrashContext.runtime-xml", b"<script>fixture</script>")
+        self.assertEqual(code, 200)
+        result = json.loads(result)
+        self.assertEqual(json.loads(upload("copy.xml", b"<script>fixture</script>")[1]), result)
+        self.assertEqual(len(list(self.board.files_dir.iterdir())), 1)
+        with urllib.request.urlopen(self.base + result["url"], timeout=20) as reply:
+            self.assertEqual(reply.headers["Content-Type"], "text/plain; charset=utf-8")
+            self.assertEqual(reply.read(), b"<script>fixture</script>")
+        self.assertEqual(self.call("POST", "/api/items/GH-7/notes", {"images": [result["file"]]})[0], 200)
+
+        code, result = upload("Demiurge dump #1.dmp", b"fixture dump")
+        self.assertEqual(code, 200)
+        with urllib.request.urlopen(self.base + json.loads(result)["url"], timeout=20) as reply:
+            self.assertEqual(reply.headers["Content-Type"], "application/octet-stream")
+            self.assertIn("attachment; filename*=UTF-8''Demiurge%20dump%20%231.dmp", reply.headers["Content-Disposition"])
+            self.assertEqual(reply.read(), b"fixture dump")
+        for name in (".env.local", "credentials.txt", "id_ed25519", "server.key", "api_key.txt", "../dump.dmp"):
+            self.assertEqual(upload(name, b"fixture")[0], 400)
+        self.assertEqual(self.call("GET", "/files/..%2Fboard.json")[0], 400)
+        (self.board.files_dir / "imported.log").write_bytes(b"imported fixture")
+        self.assertEqual(self.call("GET", "/files/imported.log"), (200, "imported fixture"))
+        with mock.patch.object(boardlib, "MAX_FILE", 100), mock.patch.object(boardlib, "MAX_IMAGE", 8):
+            self.assertEqual(upload("max.log", b"x" * 100)[0], 200)
+            self.assertEqual(upload("big.log", b"x" * 101)[0], 400)
+            self.assertEqual(upload("big.png", PNG[:9])[0], 400)
 
     def test_page_shows_times_in_the_viewers_zone(self):
         # 2026-11-24: notes printed their stored UTC time (11:xx at 13:xx in Warsaw) and dates were cut from it.

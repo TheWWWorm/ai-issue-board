@@ -128,7 +128,7 @@
           [placeholder]="
             'Issue ID in ' + (store.board()?.meta?.project || 'this project')
           " /></label
-      ><lab-attachments #chatFiles [(files)]="pictures"
+      ><lab-attachments #chatFiles [picturesOnly]="true" [(files)]="pictures"
         ><label class="field"
           >Message<textarea
             name="message"

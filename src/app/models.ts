@@ -32,6 +32,7 @@ export interface Detail extends Task {
   thread?: { author: string; at: string; body: string }[];
   notes: Note[];
   images: { file: string }[];
+  files?: { file: string }[];
   links: Link[];
   auto_links: Link[];
   similar: { id: string; score: number }[];

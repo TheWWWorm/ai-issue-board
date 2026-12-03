@@ -596,13 +596,18 @@ test('opening an issue floats over the board without moving or resizing its cont
   }
 });
 
-test('connect page gives agents a copyable setup message and live commands', async ({ page, host }) => {
+test('connect page gives agents a copyable setup message and live commands', async ({
+  page,
+  host,
+}) => {
   await page.goto(host);
   await page.getByRole('link', { name: 'Connect a machine' }).click();
   await expect(page.getByRole('heading', { name: 'Connect a machine' })).toBeVisible();
   const prompt = page.getByLabel('Message for the agent');
   await expect(prompt).toHaveValue(new RegExp(`curl -s ${host}/setup.md`));
-  await page.getByLabel('Worker name for that machine’s agent'.replace('’', "'")).fill('Lab PC-claude');
+  await page
+    .getByLabel('Worker name for that machine’s agent'.replace('’', "'"))
+    .fill('Lab PC-claude');
   await expect(page.getByLabel('Claude Code', { exact: true })).toHaveValue(
     `claude mcp add --scope user --transport http aiboard "${host}/mcp?worker=lab-pc-claude"`,
   );
@@ -613,6 +618,56 @@ test('connect page gives agents a copyable setup message and live commands', asy
   await page.keyboard.press('Enter');
   await expect(page.getByRole('status').first()).toHaveText('Copied');
   const steps = await (await page.request.get(host + '/setup.md')).text();
-  expect(steps).toContain(`claude mcp add --scope user --transport http aiboard "${host}/mcp?worker=HANDLE"`);
+  expect(steps).toContain(
+    `claude mcp add --scope user --transport http aiboard "${host}/mcp?worker=HANDLE"`,
+  );
   expect(steps).not.toContain('BOARD_TOKEN');
+});
+
+test('attach crash files with picker, drop and paste', async ({ page, host }) => {
+  await page.goto(host);
+  await page.getByRole('button', { name: 'New issue' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Crash during startup');
+  await page.getByLabel('Attach files', { exact: true }).setInputFiles({
+    name: 'CrashContext.runtime-xml',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('<Crash>fixture</Crash>'),
+  });
+  await expect(page.getByRole('link', { name: 'CrashContext.runtime-xml' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create issue' }).click();
+  await page.getByRole('button', { name: /Crash during startup/ }).click();
+  const report = page.getByRole('link', { name: 'CrashContext.runtime-xml' });
+  await expect(report).toBeVisible();
+  const url = await report.evaluate((link: HTMLAnchorElement) => link.href);
+  const response = await page.request.get(url);
+  expect(response.headers()['content-type']).toBe('text/plain; charset=utf-8');
+  expect(await response.text()).toBe('<Crash>fixture</Crash>');
+
+  const note = page.getByLabel('Add a note');
+  await note.evaluate((field) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['fixture'], 'Editor.log'));
+    field.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  await expect(page.getByRole('button', { name: 'Remove Editor.log' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.locator('.note').getByRole('link', { name: 'Editor.log' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close panel' }).click();
+
+  await page.getByRole('link', { name: /^Questions/ }).click();
+  await page.getByRole('button', { name: 'Ask a question' }).click();
+  await page.getByLabel('Title', { exact: true }).fill('What caused the crash?');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const question = page.locator('article').filter({ hasText: 'What caused the crash?' });
+  await question.getByLabel('Owner reply').evaluate((field) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['dump bytes'], 'UE4Minidump.dmp'));
+    field.dispatchEvent(
+      new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }),
+    );
+  });
+  await expect(question.getByRole('button', { name: 'Remove UE4Minidump.dmp' })).toBeVisible();
+  await question.getByRole('button', { name: 'Add question note' }).click();
+  await expect(question.getByRole('link', { name: 'UE4Minidump.dmp' })).toBeVisible();
+  await expect(question.getByRole('button', { name: 'Remove UE4Minidump.dmp' })).toHaveCount(0);
 });

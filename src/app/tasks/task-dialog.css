@@ -114,18 +114,9 @@ h3 {
   margin-top: 16px;
   font-size: 13px;
 }
-.shots {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.shots img {
-  width: min(260px, 78vw);
-  height: 160px;
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  object-fit: contain;
+.saved-attachments {
+  --attachment-width: min(260px, 78vw);
+  --attachment-height: 160px;
 }
 .error {
   padding: 8px;

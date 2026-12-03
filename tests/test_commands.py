@@ -215,8 +215,8 @@ class McpEndpoint(Host):
         headers = {"Accept": "application/json, text/event-stream", **(headers or {})}
         return self.call(f"/mcp?worker={worker}", body, headers=headers)
 
-    def tool(self, name, worker="win-codex", **arguments):
-        code, answer = self.rpc("tools/call", {"name": name, "arguments": arguments}, worker)
+    def tool(self, tool_name, worker="win-codex", **arguments):
+        code, answer = self.rpc("tools/call", {"name": tool_name, "arguments": arguments}, worker)
         self.assertEqual(code, 200)
         return answer["result"]
 
@@ -253,6 +253,29 @@ class McpEndpoint(Host):
         remote = {"Host": "board-host.lan:1"}  # a name that is neither loopback, an IP nor .local
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
+
+    def test_upload_and_attach_files_through_mcp(self):
+        def call(tool_name, **args):
+            result = self.tool(tool_name, project="hub", **args)
+            self.assertFalse(result.get("isError"), result)
+            return result["structuredContent"]
+
+        log = b"fixture log"
+        uploaded = call("upload_attachment", name="editor.log", data=base64.b64encode(log).decode())
+        self.assertEqual(self.call(uploaded["url"]), (200, log))
+        files = [uploaded["file"]]
+        issue = call("create_issue", title="Crash", attachments=files)["id"]
+        call("attach_issue_files", id=issue, attachments=files)
+        call("add_note", id=issue, attachments=files)
+        saved = call("get_issue", id=issue)
+        self.assertEqual([attachment["file"] for attachment in saved["images"]], files)
+        self.assertEqual(saved["notes"][0]["images"], files)
+
+        question = call("ask_question", title="What caused the crash?", attachments=files)
+        self.assertEqual(question["images"], files)
+        reply = call("reply_question", id=question["id"], attachments=files)["replies"][-1]
+        note = call("note_question", id=question["id"], attachments=files)["replies"][-1]
+        self.assertEqual((reply["images"], note["images"], note["asks"]), (files, files, False))
 
     def test_owner_questions_round_trip_between_mcp_and_the_page(self):
         project = "hub"

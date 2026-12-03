@@ -149,25 +149,24 @@
           </div>
         </div>
         <section class="report">
-          <h3>Description</h3>
-          <lab-source-content
-            class="body"
-            [text]="t.body || 'No description yet.'"
-            [base]="t.path || ''"
-          />
-          @if (t.fix) {
-            <h3>{{ t.fix.label }}</h3>
-            <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
-          }
-          @if (t.images?.length) {
-            <div class="shots">
-              @for (i of t.images; track i.file) {
-                <a [href]="'images/' + i.file" target="_blank" rel="noopener"
-                  ><img [src]="'images/' + i.file" alt="Issue attachment"
-                /></a>
-              }
-            </div>
-          }
+          <lab-attachments [immediate]="true" (uploaded)="attachToIssue($event)">
+            <h3>Description</h3>
+            <lab-source-content
+              class="body"
+              [text]="t.body || 'No description yet.'"
+              [base]="t.path || ''"
+            />
+            @if (t.fix) {
+              <h3>{{ t.fix.label }}</h3>
+              <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
+            }
+            <lab-attachments
+              [enabled]="false"
+              class="saved-attachments"
+              [files]="issueFiles()"
+              label="Issue attachment"
+            />
+          </lab-attachments>
           <lab-task-fields [task]="t" />
         </section>
         <section class="discussion">
@@ -187,13 +186,12 @@
                 }}</time>
               </header>
               <p class="preserve">{{ n.text }}</p>
-              <div class="shots">
-                @for (img of n.images; track img) {
-                  <a [href]="'images/' + img" target="_blank" rel="noopener"
-                    ><img [src]="'images/' + img" alt="Note attachment"
-                  /></a>
-                }
-              </div>
+              <lab-attachments
+                [enabled]="false"
+                class="saved-attachments"
+                [files]="n.images || []"
+                label="Note attachment"
+              />
             </div>
           } @empty {
             <p class="muted">No notes yet.</p>

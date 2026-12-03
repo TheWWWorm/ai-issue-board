@@ -159,6 +159,8 @@ nav a .count { display: inline-block; min-width: 18px; margin-left: 5px; padding
 .shots { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .shot { position: relative; display: inline-block; }
 .shot img { display: block; max-height: 160px; max-width: min(100%, 320px); border: 1px solid var(--line); border-radius: 6px; background: var(--soft); }
+.shot.file { display: inline-flex; gap: 6px; align-items: center; overflow-wrap: anywhere; max-width: 100%; }
+.shot.file button { position: static; flex: none; }
 .shot button { position: absolute; top: 4px; right: 4px; padding: 0 6px; }
 .attach { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 6px; }
 .attach .hint { font-size: 12px; color: var(--muted); }
@@ -544,89 +546,82 @@ function bundlesView(items) {
 
 const QSTATE = {open: 'Waiting for you', answered: 'You replied', closed: 'Closed'};
 
-// ---- pictures (stored by the board under images/, shown from /images/NAME) --
+// ---- attachments ---------------------------------------------------------
 
 function shots(files, remove) {
   if (!files || !files.length) return null;
-  return el('div', {class: 'shots'}, files.map((file, index) => el('span', {class: 'shot'},
-    el('a', {href: 'images/' + encodeURIComponent(file), target: '_blank', rel: 'noopener', title: 'Open full size'},
-      el('img', {src: 'images/' + encodeURIComponent(file), alt: 'attached image', loading: 'lazy'})),
-    remove && el('button', {class: 'quiet', text: '✕', title: 'Remove picture', onclick: () => remove(index)}))));
-}
-
-async function shrink(file) {
-  // Screenshots arrive as large PNGs (or BMP); WebP keeps them readable at a fraction of the size in Git.
-  if (['image/gif', 'image/jpeg', 'image/webp'].includes(file.type)) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const canvas = Object.assign(document.createElement('canvas'), {width: bitmap.width, height: bitmap.height});
-    canvas.getContext('2d').drawImage(bitmap, 0, 0);
-    const webp = await new Promise((done) => canvas.toBlob(done, 'image/webp', 0.92));
-    if (webp && webp.type === 'image/webp' && (webp.size < file.size || file.type !== 'image/png')) return webp;
-  } catch (error) { /* not decodable here: let the board judge the original */ }
-  return file;
+  return el('div', {class: 'shots'}, files.map((file, index) => {
+    const isFile = file.startsWith('files/');
+    const name = isFile ? file.slice(6) : file;
+    const url = (isFile ? 'files/' : 'images/') + encodeURIComponent(name);
+    return el('span', {class: isFile ? 'shot file' : 'shot'},
+      el('a', {href: url, target: '_blank', rel: 'noopener'},
+        isFile ? name.replace(/^[0-9a-f]{12,64}-/, '') :
+          el('img', {src: url, alt: 'attached image', loading: 'lazy'})),
+      remove && el('button', {class: 'quiet', type: 'button', text: '✕', title: 'Remove attachment', onclick: () => remove(index)}));
+  }));
 }
 
 async function upload(file) {
-  const blob = await shrink(file);
   const data = await new Promise((done, fail) => {
     const reader = new FileReader();
     reader.onload = () => done(reader.result);
-    reader.onerror = () => fail(new Error('Could not read ' + (file.name || 'the picture')));
-    reader.readAsDataURL(blob);
+    reader.onerror = () => fail(new Error('Could not read ' + file.name));
+    reader.readAsDataURL(file);
   });
-  return (await api('POST', '/api/images', {data})).file;
-}
-
-function picturesOf(transfer) {
-  return [...(transfer ? transfer.files || [] : [])].filter((file) => file.type.startsWith('image/'));
+  return (await api('POST', '/api/files', {name: file.name, data})).file;
 }
 
 // Picker button, drag-and-drop onto `zone` and Ctrl+V into `zone` all end in add(fileNames). A zone that is
 // re-rendered in place (the entry panel) keeps one set of listeners, aimed at the latest add.
 function attacher(zone, add) {
-  const take = zone.takePictures = async (files) => {
+  const take = zone.takeAttachments = async (files) => {
     if (!files.length) return;
+    zone.pendingAttachments = (zone.pendingAttachments || 0) + 1;
     const names = [];
     for (const file of files) {
       const name = await attempt(() => upload(file));
       if (name) names.push(name);
     }
+    zone.pendingAttachments--;
     if (names.length) add(names);
   };
-  if (zone.picturesWired) return attachButton(take);
-  zone.picturesWired = true;
+  if (zone.attachmentsWired) return attachButton(take);
+  zone.attachmentsWired = true;
   zone.addEventListener('paste', (event) => {
-    const files = picturesOf(event.clipboardData);
+    const files = [...(event.clipboardData?.files || [])];
     if (!files.length) return;
     event.preventDefault();
-    zone.takePictures(files);
+    event.stopPropagation();
+    zone.takeAttachments(files);
   });
   zone.addEventListener('dragover', (event) => {
     if (![...event.dataTransfer.types].includes('Files')) return;
+    event.stopPropagation();
     event.preventDefault();
     zone.classList.add('dropping');
   });
   zone.addEventListener('dragleave', (event) => { if (!zone.contains(event.relatedTarget)) zone.classList.remove('dropping'); });
   zone.addEventListener('drop', (event) => {
     zone.classList.remove('dropping');
-    const files = picturesOf(event.dataTransfer);
+    const files = [...(event.dataTransfer?.files || [])];
     if (!files.length) return;
     event.preventDefault();
-    zone.takePictures(files);
+    event.stopPropagation();
+    zone.takeAttachments(files);
   });
   return attachButton(take);
 }
 
 function attachButton(take) {
-  const input = el('input', {type: 'file', accept: 'image/*', multiple: true, hidden: true,
+  const input = el('input', {type: 'file', multiple: true, hidden: true,
     onchange: () => { take([...input.files]); input.value = ''; }});
   return el('span', {class: 'attach'}, input,
-    el('button', {class: 'quiet', type: 'button', text: '📎 Attach image', onclick: () => input.click()}),
-    el('span', {class: 'hint', text: 'or drop a picture here, or paste it with Ctrl+V'}));
+    el('button', {class: 'quiet', type: 'button', text: 'Attach files', onclick: () => input.click()}),
+    el('span', {class: 'hint', text: 'or paste or drop files here'}));
 }
 
-// A picture dropped beside a drop zone would otherwise open in the tab and lose the drafts.
+// A file dropped beside a drop zone would otherwise open in the tab and lose the drafts.
 for (const kind of ['dragover', 'drop']) {
   window.addEventListener(kind, (event) => {
     if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) event.preventDefault();
@@ -676,15 +671,16 @@ function questionCard(q) {
     showDrafted();
   }));
   showDrafted();
-  const send = async () => {
+  const send = async (asks) => {
+    if (card.pendingAttachments) return toast('Wait for the attachments to upload');
     const images = S.shots[q.id] || [];
-    if (!box.value.trim() && !images.length) return toast('Write a reply or attach a picture first');
+    if (!box.value.trim() && !images.length) return toast('Write a reply or attach a file first');
     const done = await attempt(() => api('POST', `/api/questions/${encodeURIComponent(q.id)}/replies`,
-      {text: box.value, images}));
+      {text: box.value, images, ...(asks ? {} : {role: 'agent', asks: false, by: localStorage.getItem('board.name') || 'owner'})}));
     if (!done) return;
     delete S.drafts[q.id];
     delete S.shots[q.id];
-    toast('Reply saved for ' + q.id);
+    toast((asks ? 'Reply' : 'Note') + ' saved for ' + q.id);
     refresh();
   };
   const card = el('section', {class: 'question ' + q.state, id: 'q-' + q.id},
@@ -718,7 +714,8 @@ function questionCard(q) {
         await attempt(() => api('PATCH', '/api/questions/' + encodeURIComponent(q.id), {closed: q.state !== 'closed'}));
         refresh();
       }}),
-      el('button', {class: 'primary', text: 'Reply', onclick: send})));
+      el('button', {class: 'quiet', text: 'Add question note', onclick: () => send(false)}),
+      el('button', {class: 'primary', text: 'Reply', onclick: () => send(true)})));
   card.querySelector('.attach-slot').replaceWith(attacher(card, (names) => {
     S.shots[q.id] = [...new Set([...(S.shots[q.id] || pending), ...names])];
     showDrafted();
@@ -885,18 +882,22 @@ function renderDetail() {
 
   const noteText = el('textarea', {rows: 3, placeholder: 'What was found, decided or done'});
   const noteBy = el('input', {placeholder: 'Your name', value: localStorage.getItem('board.name') || '', style: 'max-width:170px'});
+  const noteFiles = draftAttachments();
   const addNote = el('form', {onsubmit: (event) => {
     event.preventDefault();
-    if (!noteText.value.trim()) return;
+    if (addNote.pendingAttachments) return toast('Wait for the attachments to upload');
+    if (!noteText.value.trim() && !noteFiles.names.length) return;
     localStorage.setItem('board.name', noteBy.value.trim());
-    act('POST', base + '/notes', {text: noteText.value, by: noteBy.value});
-  }}, noteText, el('div', {class: 'inline'}, noteBy, el('span', {class: 'grow'}), el('button', {text: 'Add note'})));
+    act('POST', base + '/notes', {text: noteText.value, by: noteBy.value, images: noteFiles.names});
+  }}, noteText, noteFiles.preview, el('div', {class: 'inline'}, noteBy, el('span', {class: 'grow'}), el('button', {text: 'Add note'})));
+
+  addNote.append(attacher(addNote, noteFiles.add));
 
   // A server started before pictures existed sends no `images`; the panel must still open (2026-11-24).
   const images = item.images || [];
   const pictures = el('div', {},
     shots(images.map((image) => image.file), (index) => act('DELETE', `${base}/images/${index}`)),
-    images.length ? null : el('p', {class: 'muted', text: 'No pictures. Keep the report’s screenshot here.'}));
+    shots((item.files || []).map(({file}) => 'files/' + file)));
   const pictureAdd = attacher(pane, (files) => act('POST', base + '/images',
     {files, by: localStorage.getItem('board.name') || 'owner'}));
   const similar = (item.similar || []).map((row) => S.byId[row.id]).filter(Boolean);
@@ -906,7 +907,7 @@ function renderDetail() {
     el('h2', {text: item.title}),
     item.source === 'gone' && el('p', {class: 'muted', text: 'The source entry was renamed or removed. Its board fields are kept here; move them to the new entry, then delete this one.'}),
     fields,
-    el('h4', {text: 'Pictures'}), pictures, pictureAdd,
+    el('h4', {text: 'Attachments'}), pictures, pictureAdd,
     el('h4', {text: 'Links'}), links, addLink,
     item.fix && [el('h4', {text: 'Fix — ' + item.fix.label}), rich(item.fix.body, item.fix.path)],
     (item.body || own) && [el('h4', {text: 'Description'}), item.body ? rich(item.body, item.path || '')
@@ -917,7 +918,7 @@ function renderDetail() {
     el('h4', {text: 'Notes'}),
     item.notes.map((note) => el('div', {class: 'note'},
       el('div', {class: 'who', text: `${note.by} · ${when(note.at)}`}),
-      el('p', {text: note.text}))),
+      el('p', {text: note.text}), shots(note.images))),
     addNote,
     el('h4', {text: 'Similar entries'}),
     similar.length ? similar.map((other) => el('div', {class: 'member', onclick: () => openItem(other.id)},
@@ -938,13 +939,29 @@ function renderDetail() {
 
 // ---- dialogs and actions --------------------------------------------------
 
-function ask(title, fields, action) {
+function draftAttachments() {
+  const names = [];
+  const preview = el('div');
+  const render = () => fill(preview, shots(names, (index) => {
+    names.splice(index, 1);
+    render();
+  }));
+  return {names, preview, add: (files) => {
+    names.push(...files.filter((file) => !names.includes(file)));
+    render();
+  }};
+}
+
+function ask(title, fields, action, attachFiles = false) {
   return new Promise((resolve) => {
     const dialog = $('#dlg');
     const done = (value) => { dialog.close(); resolve(value); };
+    const files = attachFiles ? draftAttachments() : null;
     const form = el('form', {onsubmit: (event) => {
       event.preventDefault();
-      done(Object.fromEntries(fields.map((field) => [field.name, form.elements[field.name].value])));
+      if (form.pendingAttachments) return toast('Wait for the attachments to upload');
+      const values = Object.fromEntries(fields.map((field) => [field.name, form.elements[field.name].value]));
+      done(files ? {...values, images: files.names} : values);
     }},
     el('h3', {text: title}),
     fields.map((field) => el('label', {}, field.label,
@@ -955,6 +972,7 @@ function ask(title, fields, action) {
     el('div', {class: 'row end'},
       el('button', {type: 'button', text: 'Cancel', onclick: () => done(null)}),
       el('button', {class: 'primary', text: action || 'Save'})));
+    if (files) form.lastElementChild.before(files.preview, attacher(form, files.add));
     dialog.oncancel = () => resolve(null);
     dialog.replaceChildren(form);
     dialog.showModal();
@@ -1023,7 +1041,7 @@ async function newEntry() {
       options: [['', 'None'], ['1', 'P1'], ['2', 'P2'], ['3', 'P3'], ['4', 'P4']]},
     {name: 'bundle', label: 'Bundle', kind: 'choice',
       options: [['', 'Not in a bundle'], ...S.bundles.map((bundle) => [bundle.id, bundle.title])]},
-  ], 'Create');
+  ], 'Create', true);
   if (!values) return;
   const made = await attempt(() => api('POST', '/api/items', {...values, priority: Number(values.priority) || null}));
   await refresh();

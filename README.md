@@ -65,7 +65,7 @@ The [agent API guide](docs/agents.md) covers cursors, addressed messages, claim 
 
 The board shows New, Active, Fixed in source, Passed in editor, Passed in package and Closed. Drag an issue into a stage, or use its Stage menu with a keyboard. Use the stage filter in either board or list view.
 
-Paste a screenshot directly into an issue description, note, question, reply or chat message, drop one or more images on the text field, or select **Attach pictures**. Drafts show removable thumbnails. Open a saved thumbnail to see the original. Screenshots in workspace chat are visible from every project.
+Use **Attach files**, drop files, or paste clipboard files into an issue, note, question or reply. Pictures up to 15 MB show thumbnails. Other files up to 25 MB show filename links that open text as plain text and download other formats. Files are stored once per project by content, and filenames that resemble credentials are refused. Project and workspace chat support pictures.
 
 The Angular workspace includes board and list views, search, filters, manual issues, notes, evidence links, pictures, bundles and owner questions. Copy the address of an open issue to share it. **Classic board** opens the complete earlier interface on the same host, including duplicate bundling, bundle editing and the repository file viewer. Both interfaces use the same project and API.
 

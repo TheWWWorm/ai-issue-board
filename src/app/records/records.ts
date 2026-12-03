@@ -135,7 +135,7 @@ export class Records {
       this.busy = false;
     }
   }
-  async answer(id: string) {
+  async answer(id: string, asks = true) {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -144,6 +144,7 @@ export class Records {
           text: this.reply[id] || '',
           images: this.replyPictures[id] || [],
           by: this.store.actor() || 'owner',
+          ...(asks ? {} : { role: 'agent', asks: false }),
         })
       ) {
         this.reply[id] = '';

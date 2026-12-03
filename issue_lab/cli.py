@@ -20,11 +20,16 @@ def row_text(item: dict) -> str:
     return f"{item['id']:<12} {item['status']:<8} {priority:<3} {(item['bundle'] or '-'):<18.18} {item['title'][:96]}"
 
 
+def attachment_text(name: str, images_dir: Path | None) -> str:
+    if name.startswith("files/"):
+        return f"file: {images_dir.parent / name if images_dir else name}"
+    return f"image: {images_dir / name if images_dir else name}"
+
+
 def question_text(question: dict, full: bool = False, images_dir: Path | None = None) -> str:
     """Pictures print as full paths, so an agent can open the owner's screenshot."""
     head = f"{question['id']:<6} {question['state']:<9} {question['title']}"
     lines = [head]
-    shown = (lambda name: str(images_dir / name)) if images_dir else str
     if question["items"]:
         lines.append("  entries: " + ", ".join(question["items"]))
     if full:
@@ -34,11 +39,11 @@ def question_text(question: dict, full: bool = False, images_dir: Path | None = 
             lines.append(f"  link: {link['url']}")
         for option in question["options"]:
             lines.append(f"  option: {option}")
-        lines += [f"  image: {shown(name)}" for name in question.get("images", [])]
+        lines += [f"  {attachment_text(name, images_dir)}" for name in question.get("images", [])]
     for reply in question["replies"] if full else [r for r in question["replies"] if r["role"] == "owner"][-1:]:
         kind = reply["role"] if reply.get("asks", True) else f"{reply['role']} note"
         lines.append(f"  {reply['at']} {kind}: {reply['text']}")
-        lines += [f"    image: {shown(name)}" for name in reply.get("images", [])]
+        lines += [f"    {attachment_text(name, images_dir)}" for name in reply.get("images", [])]
     return "\n".join(lines)
 
 
@@ -229,7 +234,7 @@ def run(board: Board, args) -> int:
             for link in item["auto_links"] + item["links"]:
                 print(f"link: {link['title']} -> {link['url']}")
             for image in item["images"]:
-                print(f"image: {board.images_dir / image['file']}  ({image['by']}, {image['at']})")
+                print(f"{attachment_text(image['file'], board.images_dir)}  ({image['by']}, {image['at']})")
             if item["body"]:
                 print("\n" + item["body"])
             if item.get("fix"):
@@ -269,7 +274,7 @@ def run(board: Board, args) -> int:
                                 images=images, by=os.environ.get("BOARD_AUTHOR", "agent"))
         print(row_text(item))
         for image in item["images"]:
-            print(f"image: {board.images_dir / image['file']}")
+            print(f"{attachment_text(image['file'], board.images_dir)}")
     elif args.command == "ask":
         images = [board.store_image_file(path) for path in args.image]
         question = board.ask(args.title, args.context, args.item, [{"url": url} for url in args.link], args.option,

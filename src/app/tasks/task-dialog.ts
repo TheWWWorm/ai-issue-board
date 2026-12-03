@@ -22,6 +22,23 @@ export class TaskDialog implements AfterViewInit {
   readonly classicItem = classicItem;
   readonly labels = labels;
   readonly recentNotes = computed(() => [...(this.store.selected()?.notes ?? [])].reverse());
+  readonly issueFiles = computed(() => {
+    const task = this.store.selected();
+    return [
+      ...new Set([
+        ...(task?.images ?? []).map(({ file }) => file),
+        ...(task?.files ?? []).map(({ file }) => 'files/' + file),
+      ]),
+    ];
+  });
+  attachToIssue(files: string[]) {
+    const task = this.store.selected();
+    if (task)
+      void this.store.change('POST', 'items/' + task.id + '/images', {
+        files,
+        by: this.store.actor() || 'human',
+      });
+  }
   projectName = '';
   prefix = 'TASK';
   createProject = async () => {

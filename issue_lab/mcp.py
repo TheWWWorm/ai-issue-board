@@ -7,6 +7,7 @@ get the board, workspace chat and the command queue as tools. The worker handle 
 from __future__ import annotations
 
 import json
+from urllib.parse import quote
 
 from .boardlib import QUESTION_STATES, STATUSES, TYPES, BoardError
 from .team import handle
@@ -33,21 +34,22 @@ ISSUE = {"type": "string", "description": "issue ID such as HUB-3"}
 QUESTION = {"type": "string", "description": "question ID such as Q-3"}
 QUESTION_ID = {"project": PROJECT, "id": QUESTION}
 QUESTION_ITEMS = {"type": "array", "items": S, "description": "Issue IDs. Each string may also be a comma-separated list."}
-QUESTION_IMAGES = {"type": "array", "items": S, "description": "Filenames returned by POST /p/PROJECT/api/images."}
+ATTACHMENTS = {"type": "array", "items": S, "description": "File references returned by upload_attachment."}
+QUESTION_IMAGES = {"type": "array", "items": S, "description": "Image filenames returned by POST /p/PROJECT/api/images."}
 
 QUESTION_TOOLS = [
     ("ask_question", "Ask the owner for a decision on the Questions tab. Issue IDs in the title or context are attached automatically.",
      schema(["project", "title"], project=PROJECT, title=S, context=S, items=QUESTION_ITEMS,
             links={"type": "array", "items": S, "description": "HTTP(S) URLs or repository-relative file paths."},
-            options={"type": "array", "items": S}, images=QUESTION_IMAGES)),
+            options={"type": "array", "items": S}, images=QUESTION_IMAGES, attachments=ATTACHMENTS)),
     ("list_questions", "List questions with replies and attachments. Defaults to open and answered questions.",
      schema(["project"], project=PROJECT, state={"enum": list(QUESTION_STATES)},
             all={"type": "boolean", "description": "Include closed questions when no state is specified."})),
     ("get_question", "Show a question with its full reply history and attachments.", schema(QUESTION_ID, **QUESTION_ID)),
     ("reply_question", "Ask a follow-up. The question waits for the owner again.",
-     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES)),
+     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES, attachments=ATTACHMENTS)),
     ("note_question", "Record progress or an outcome without changing the question state.",
-     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES)),
+     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES, attachments=ATTACHMENTS)),
     ("close_question", "Close a question.", schema(QUESTION_ID, **QUESTION_ID)),
     ("reopen_question", "Reopen a question. Its reply history determines who needs to act.", schema(QUESTION_ID, **QUESTION_ID)),
     ("attach_question", "Attach issues to a question.",
@@ -63,11 +65,15 @@ TOOLS = [
      schema(["project"], project=PROJECT, status={"enum": list(STATUSES)}, search={"type": "string", "description": "words that must all appear"},
             open_only={"type": "boolean"}, limit=I)),
     ("get_issue", "Full issue: body, notes, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("upload_attachment", "Upload a file from base64 and return its reference and project URL. Pass the reference in attachments.",
+     schema(["project", "name", "data"], project=PROJECT, name=S, data=S)),
+    ("attach_issue_files", "Attach uploaded files to an existing issue.",
+     schema(["project", "id", "attachments"], project=PROJECT, id=ISSUE, attachments=ATTACHMENTS)),
     ("create_issue", "Open a new issue.", schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)},
-                                                  area=S, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
+                                                  area=S, attachments=ATTACHMENTS, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
     ("update_issue", "Change an issue's status or priority.",
      schema(["project", "id"], project=PROJECT, id=ISSUE, status={"enum": list(STATUSES) + ["auto"]}, priority={"type": "integer", "enum": [0, 1, 2, 3, 4]})),
-    ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id", "text"], project=PROJECT, id=ISSUE, text=S)),
+    ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
     ("claim_issue", "Reserve an issue for yourself. Fails if another worker holds it.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("release_issue", "Give up your claim on an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     *QUESTION_TOOLS,
@@ -147,7 +153,12 @@ class Endpoint:
             return {"workers": ws.chat.snapshot()["workers"]}
         if name in QUESTION_TOOL_NAMES:
             return self.call_question(name, a, worker)
-        if name in ("list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
+        if name == "upload_attachment":
+            board, _ = ws.resolve(a["project"])
+            ref = board.store_attachment(a["name"], a["data"])
+            path = ref if ref.startswith("files/") else f"images/{ref}"
+            return {"file": ref, "url": f"/p/{quote(a['project'], safe='')}/{quote(path)}"}
+        if name in ("attach_issue_files", "list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
             board, team = ws.resolve(a.pop("project"))
             if name == "list_issues":
                 found = board.select(a.get("status"), text=a.get("search"), open_only=bool(a.get("open_only")))
@@ -155,14 +166,16 @@ class Endpoint:
             if name == "get_issue":
                 return board.item(a["id"])
             me = self.member(worker)
+            if name == "attach_issue_files":
+                return board.add_images(a["id"], a["attachments"], me)
             if name == "create_issue":
                 return board.light(board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
-                                                    priority=a.get("priority"), by=me))
+                                                    priority=a.get("priority"), by=me, images=a.get("attachments")))
             if name == "update_issue":
                 changes = {k: a[k] for k in ("status", "priority") if k in a}
                 return board.light(board.set_item(a["id"], actor=me, **changes))
             if name == "add_note":
-                return board.light(board.add_note(a["id"], a["text"], me))
+                return board.light(board.add_note(a["id"], a.get("text", ""), me, a.get("attachments")))
             ws.admit(team, me)
             return board.assign(a["id"], me, release=name == "release_issue")
         if name == "read_messages":
@@ -207,10 +220,10 @@ class Endpoint:
         if name == "ask_question":
             return board.ask(a["title"], context=a.get("context", ""), items=a.get("items", []),
                              links=[{"url": url} for url in a.get("links", [])], options=a.get("options", []),
-                             by=me, images=a.get("images", []))
+                             by=me, images=a.get("images", []) + a.get("attachments", []))
         ident = a["id"]
         if name in ("reply_question", "note_question"):
-            return board.reply_question(ident, a.get("text", ""), by=me, images=a.get("images", []),
+            return board.reply_question(ident, a.get("text", ""), by=me, images=a.get("images", []) + a.get("attachments", []),
                                         asks=name == "reply_question")
         if name in ("close_question", "reopen_question"):
             return board.close_question(ident, closed=name == "close_question")

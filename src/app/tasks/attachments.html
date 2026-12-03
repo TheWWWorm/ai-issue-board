@@ -1,34 +1,46 @@
 <ng-content />
 @if (enabled()) {
   <div class="tools">
-    <label class="choose"
-      >Attach pictures<input
+    <label class="choose">
+      {{ picturesOnly() ? 'Attach pictures' : 'Attach files' }}
+      <input
         type="file"
         multiple
-        accept="image/png,image/jpeg,image/webp,image/gif"
+        [attr.accept]="picturesOnly() ? 'image/png,image/jpeg,image/webp,image/gif' : null"
         #picker
         (change)="pick(picker)"
-    /></label>
-    <span class="hint">Paste or drop pictures here</span>
+      />
+    </label>
+    <span class="hint">{{
+      picturesOnly() ? 'Paste or drop pictures here' : 'Paste or drop files here'
+    }}</span>
     @if (pending()) {
       <span role="status">Uploading…</span>
     }
   </div>
 }
 @if (files().length) {
-  <div class="thumbs" aria-label="Pictures to send">
+  <div class="thumbs" aria-label="Attachments">
     @for (file of files(); track file; let index = $index) {
-      <figure>
-        <a [href]="'images/' + file" target="_blank" rel="noopener"
-          ><img [src]="'images/' + file" [alt]="'Attached picture ' + (index + 1)"
-        /></a>
-        <button
-          type="button"
-          (click)="remove(file)"
-          [attr.aria-label]="'Remove picture ' + (index + 1)"
-        >
-          ×
-        </button>
+      <figure [class.file]="isFile(file)">
+        <a [href]="url(file)" target="_blank" rel="noopener">
+          @if (isFile(file)) {
+            {{ filename(file) }}
+          } @else {
+            <img [src]="url(file)" [alt]="enabled() ? label() + ' ' + (index + 1) : label()" />
+          }
+        </a>
+        @if (enabled()) {
+          <button
+            type="button"
+            (click)="remove(file)"
+            [attr.aria-label]="
+              isFile(file) ? 'Remove ' + filename(file) : 'Remove picture ' + (index + 1)
+            "
+          >
+            ×
+          </button>
+        }
       </figure>
     }
   </div>

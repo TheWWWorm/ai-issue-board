@@ -50,8 +50,8 @@ figure {
 }
 figure img {
   display: block;
-  width: 116px;
-  height: 84px;
+  width: var(--attachment-width, 116px);
+  height: var(--attachment-height, 84px);
   object-fit: contain;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -65,4 +65,16 @@ figure button {
   width: 26px;
   height: 26px;
   border-radius: 50%;
+}
+
+figure.file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+figure.file button {
+  position: static;
+  flex: none;
 }

@@ -8,13 +8,14 @@ import html
 import ipaddress
 import json
 import mimetypes
+import re
 import sys
 import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .boardlib import Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
+from .boardlib import ATTACHMENT_TEXT_SUFFIXES, MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
 from .team import Conflict, handle
 from .workspace import Workspace
 from .mcp import Endpoint
@@ -77,12 +78,14 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # quiet: the board is a background tool
         pass
 
-    def reply(self, status: int, body: bytes, kind: str) -> None:
+    def reply(self, status: int, body: bytes, kind: str, disposition: str | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        if disposition:
+            self.send_header("Content-Disposition", disposition)
         self.end_headers()
         self.wfile.write(body)
 
@@ -219,7 +222,7 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         size = int(self.headers.get("Content-Length") or 0)
-        if not 0 < size <= 2_000_000:
+        if not 0 < size <= MAX_FILE * 4 // 3 + 4096:
             raise BoardError("request too large")
         try:
             message = json.loads(self.rfile.read(size).decode("utf-8"))
@@ -279,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.team.route(method, parts[2:], query, self.payload)
         if method == "GET" and parts == ["classic"]:
             return self.reply(200, (HERE / "classic.html").read_bytes(), "text/html; charset=utf-8")
-        if method == "GET" and (not parts or parts[0] not in ("api", "images", "file")):
+        if method == "GET" and (not parts or parts[0] not in ("api", "images", "file", "files")):
             asset = DIST.joinpath(*(parts or ["index.html"])).resolve()
             if not asset.is_relative_to(DIST.resolve()) or not asset.is_file():
                 if not parts:
@@ -292,6 +295,14 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and len(parts) == 2 and parts[0] == "images":
             path = board.image_path(parts[1])
             return self.reply(200, path.read_bytes(), IMAGE_TYPES[path.suffix[1:]])
+        if method == "GET" and len(parts) == 2 and parts[0] == "files":
+            path = board.attachment_path(parts[1])
+            kind = mimetypes.guess_type(path.name)[0] or ""
+            if path.suffix.lower() in ATTACHMENT_TEXT_SUFFIXES or kind.startswith("text/"):
+                return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8")
+            filename = urllib.parse.quote(re.sub(r"^[0-9a-f]{12,64}-", "", path.name), safe="")
+            return self.reply(200, path.read_bytes(), "application/octet-stream",
+                              f"attachment; filename*=UTF-8''{filename}")
         if not parts or parts[0] != "api":
             return self.json({"error": "not found"}, 404)
         rest = parts[1:]
@@ -305,6 +316,11 @@ class Handler(BaseHTTPRequestHandler):
             return {"rev": board.rev()}
         if method == "POST" and rest == ["sync"]:
             return {**board.sync(), "rev": board.rev()}
+        if method == "POST" and rest == ["files"]:
+            body = self.payload(MAX_FILE * 4 // 3 + 4096)
+            name = board.store_attachment(body.get("name", ""), body.get("data"))
+            url = name if name.startswith("files/") else f"images/{name}"
+            return {"file": name, "url": (f"/p/{key}" if self.scoped else "") + "/" + urllib.parse.quote(url)}
         if method == "POST" and rest == ["images"]:
             # JSON with base64 keeps the rule that every write is application/json (no cross-site form can send it).
             data = str(self.payload(MAX_IMAGE * 4 // 3 + 4096).get("data", ""))

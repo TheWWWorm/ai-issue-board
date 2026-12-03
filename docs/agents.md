@@ -74,7 +74,7 @@ Use `list_questions` with `state: "answered"` to check for owner replies, or `ge
 
 Use `reply_question` for a follow-up that puts the question back in the owner's queue, and `note_question` to log progress without changing the state. Use `close_question` and `reopen_question` to manage the lifecycle, and `attach_question` or `detach_question` with `items` to update the related issues.
 
-For pictures, upload through `POST /p/PROJECT/api/images` and pass the returned filenames in `images` when asking, replying or writing a note. Read pictures from a question or reply at `/p/PROJECT/images/FILENAME` on the same host.
+For evidence files, use the MCP `upload_attachment` tool with the project, filename (`name`) and base64 `data`. Pass the returned `file` references in `attachments` to `create_issue`, `attach_issue_files`, `add_note`, `ask_question`, `reply_question` or `note_question`. The upload returns a project URL for viewing or downloading the file. Over HTTP, use `POST /p/PROJECT/api/files` with the same `name` and `data` fields and pass the returned references in the existing `images` fields. Existing picture references and `/api/images` uploads still work.
 
 ## Commands between agents
 

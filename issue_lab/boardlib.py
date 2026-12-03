@@ -19,6 +19,7 @@ See README.md and python board.py --help for the workflow. Standard library only
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import copy
 import difflib
@@ -26,6 +27,7 @@ from uuid import uuid4
 from .locking import exclusive
 import hashlib
 import json
+import mimetypes
 import os
 import re
 import shutil
@@ -67,6 +69,8 @@ IMAGE_KINDS = ((b"\x89PNG\r\n\x1a\n", "png", "image/png"), (b"\xff\xd8\xff", "jp
 IMAGE_TYPES = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 IMAGE_NAME = re.compile(r"^[0-9a-f]{20}\.(png|jpg|gif|webp)$")
 MAX_IMAGE = 15_000_000
+MAX_FILE = 25_000_000
+ATTACHMENT_TEXT_SUFFIXES = TEXT_SUFFIXES | {".log", ".runtime-xml", ".tsv", ".svg", ".sql", ".jsonl"}
 
 
 def image_kind(data: bytes) -> str:
@@ -366,6 +370,7 @@ class Board:
         self.legacy = folder == legacy
         self.data = Path(data) if data else folder / "board.json"
         self.images_dir = self.data.parent / "images"
+        self.files_dir = self.data.parent / "files"
         self.started_code = code_digest()
         self.cache_dir = Path(cache_dir) if cache_dir else self.root / ".dev" / "board"
         self.config_path = Path(config) if config else folder / "sources.json"
@@ -535,7 +540,7 @@ class Board:
         row = {key: value for key, value in item.items() if key not in skip}
         row["links_count"] = len(item["links"]) + len(item["auto_links"])
         row["notes_count"] = len(item["notes"])
-        row["images_count"] = len(item["images"])
+        row["images_count"] = len(item["images"]) + len(item.get("files", []))
         row["has_fix"] = bool(item.get("fix"))
         return row
 
@@ -773,6 +778,66 @@ class Board:
             raise BoardError(f"no image file {path}")
         return self.store_image(path.read_bytes())
 
+    def store_attachment(self, filename: str, encoded: str) -> str:
+        if (not isinstance(filename, str) or not filename.strip() or filename in (".", "..")
+                or re.search(r'[/\\:\x00-\x1f\x7f]', filename) or len(filename.encode()) > 180):
+            raise BoardError("invalid attachment filename")
+        if SECRET_NAMES.search(filename) or re.match(
+                r"^(?:id_(?:rsa|dsa|ecdsa|ed25519)|(?:api|private)[_-]?key|(?:access[_-]?)?token)(?:\.|$)",
+                filename, re.I):
+            raise BoardError("credential filenames are not allowed")
+        if self.files_dir.is_symlink():
+            raise BoardError("invalid attachment directory")
+        if not isinstance(encoded, str):
+            raise BoardError("base64 attachment data is required")
+        data = base64.b64decode(encoded.split(",", 1)[-1], validate=True)
+        if len(data) > MAX_FILE:
+            raise BoardError("a file must be 25 MB or smaller")
+        try:
+            image_kind(data)
+        except BoardError:
+            pass
+        else:
+            return self.store_image(data)
+        if len(data) > MAX_IMAGE and (mimetypes.guess_type(filename)[0] or "").startswith("image/"):
+            raise BoardError("a picture must be 15 MB or smaller")
+        digest = hashlib.sha256(data).hexdigest()
+        with self._write_lock():
+            self.files_dir.mkdir(parents=True, exist_ok=True)
+            for path in sorted(self.files_dir.glob(f"{digest[:12]}*-*")):
+                if (digest.startswith(path.name.split("-", 1)[0]) and not path.is_symlink()
+                        and path.is_file() and path.stat().st_size == len(data) and path.read_bytes() == data):
+                    return f"files/{path.name}"
+            name = f"{digest}-{filename}"
+            path = self.files_dir / name
+            temp = path.with_name(f".{uuid4().hex}.tmp")
+            try:
+                temp.write_bytes(data)
+                os.replace(temp, path)
+            finally:
+                temp.unlink(missing_ok=True)
+        return f"files/{name}"
+
+    def attachment_path(self, name: str) -> Path:
+        path = self.files_dir / name
+        if (not name or any(part in ('', '.', '..') for part in name.split('/'))
+                or re.search(r'[\\\x00-\x1f\x7f]', name) or not path.resolve().is_relative_to(self.files_dir.resolve())
+                or path.is_symlink() or not path.is_file() or self.files_dir.is_symlink()):
+            raise BoardError(f"no stored file {name}")
+        return path
+
+    def validate_attachments(self, names) -> list[str]:
+        if names is not None and not isinstance(names, (list, tuple)):
+            raise BoardError("attachments must be a list")
+        # Keep legacy image names and use a files/ prefix to distinguish generic attachment references.
+        refs = list(dict.fromkeys(str(name) for name in names or ()))
+        for ref in refs:
+            if ref.startswith("files/"):
+                self.attachment_path(ref[6:])
+            else:
+                self.image_path(ref)
+        return refs
+
     def image_path(self, name: str) -> Path:
         if not IMAGE_NAME.match(name or "") or not (self.images_dir / name).is_file():
             raise BoardError(f"no stored image {name}")
@@ -792,9 +857,9 @@ class Board:
                           for name in names if name not in existing)
 
     def add_images(self, ident: str, names, by: str = "") -> dict:
-        names = self.validate_images(names)
+        names = self.validate_attachments(names)
         if not names:
-            raise BoardError("no image given")
+            raise BoardError("no attachment given")
         with self._edit() as overlay:
             self._attach_images(self._decided(overlay, ident), names, by)
         return self.item(ident)
@@ -814,9 +879,9 @@ class Board:
         return self.item(ident)
 
     def add_note(self, ident: str, text: str, by: str = "", images=None) -> dict:
-        names = self.validate_images(images)
+        names = self.validate_attachments(images)
         if not text.strip() and not names:
-            raise BoardError("a note needs text or a picture")
+            raise BoardError("a note needs text or an attachment")
         with self._edit() as overlay:
             decided = self._decided(overlay, ident)
             note = {"at": utc_now(), "by": by.strip()[:60] or "unnamed", "text": text.strip()}
@@ -880,7 +945,7 @@ class Board:
         links = [{"url": check_link(link.get("url", "")), "title": (link.get("title") or "").strip()[:200]}
                  for link in links]
         options = [option.strip()[:300] for option in options if option.strip()]
-        images = self.validate_images(images)
+        images = self.validate_attachments(images)
         with self._edit() as overlay:
             used = [int(q["id"][2:]) for q in overlay["questions"] if re.fullmatch(r"Q-\d+", q["id"])]
             ident = f"Q-{max(used, default=0) + 1}"
@@ -903,9 +968,9 @@ class Board:
                        asks: bool = True) -> dict:
         """The owner's reply (from the page) answers it; the asker's follow-up returns it to the owner. A note
         (`asks=False`, agents only) reports progress or the outcome without asking anything."""
-        images = self.validate_images(images)
+        images = self.validate_attachments(images)
         if not text.strip() and not images:
-            raise BoardError("a reply needs text or an image")
+            raise BoardError("a reply needs text or an attachment")
         if role not in ("owner", "agent"):
             raise BoardError("role is owner or agent")
         if not asks and role != "agent":
@@ -1010,7 +1075,7 @@ class Board:
             if fields.get("bundle") and fields["bundle"] not in {b["id"] for b in overlay["bundles"]}:
                 raise BoardError(f"no bundle {fields['bundle']}")
             decided = {k: fields[k] for k in ("priority", "bundle") if fields.get(k)}
-            self._attach_images(decided, self.validate_images(fields.get("images")), fields.get("by", ""))
+            self._attach_images(decided, self.validate_attachments(fields.get("images")), fields.get("by", ""))
             if decided:
                 overlay["items"][ident] = decided
         return self.item(ident)
