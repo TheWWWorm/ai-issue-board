@@ -81,10 +81,18 @@ export interface Project {
   name: string;
   waiting: number;
 }
+export interface ActivityLine {
+  id: number;
+  worker?: string;
+  item: string;
+  text: string;
+  at: string;
+}
 export interface Worker {
   name: string;
   kind: string;
   seen: string;
+  doing?: ActivityLine | null;
 }
 export interface Message {
   images: string[];

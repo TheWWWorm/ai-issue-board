@@ -1,0 +1,26 @@
+<div class="toolbar">
+  <span class="muted">{{ paused() ? 'Paused' : 'Updates live' }}</span>
+  <button type="button" [attr.aria-pressed]="paused()" (click)="paused.set(!paused()); poll()">
+    {{ paused() ? 'Resume' : 'Pause' }}
+  </button>
+</div>
+<div
+  #log
+  class="log"
+  role="log"
+  aria-live="off"
+  tabindex="0"
+  [attr.aria-label]="'Activity of ' + worker()"
+>
+  @for (line of lines(); track line.id; let i = $index) {
+    @if (heading(i); as item) {
+      <button type="button" class="item" (click)="store.open(item)">{{ item }}</button>
+    }
+    <div class="line">
+      <time [attr.datetime]="local(line.at)">{{ local(line.at) | date: 'HH:mm:ss' }}</time>
+      <span class="text">{{ line.text }}</span>
+    </div>
+  } @empty {
+    <p class="muted">{{ loaded() ? 'Nothing reported yet.' : 'Loading…' }}</p>
+  }
+</div>

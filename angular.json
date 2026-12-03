@@ -46,7 +46,7 @@
             "tsConfig": "tsconfig.app.json",
             "assets": [
               {
-                "glob": "{flask-conical,columns-3,messages-square,users-round,circle-help,layers-3,activity,panels-top-left,arrow-up-right,chevrons-up-down,menu,folder-open,plus,circle-play,list,search,sliders-horizontal,circle-user-round,message-square,x,user-round-plus,send,image}.svg",
+                "glob": "{flask-conical,columns-3,messages-square,users-round,circle-help,layers-3,activity,panels-top-left,arrow-up-right,chevrons-up-down,menu,folder-open,plus,circle-play,list,search,sliders-horizontal,circle-user-round,message-square,x,user-round-plus,send,image,plug,scroll-text}.svg",
                 "input": "node_modules/lucide-static/icons",
                 "output": "icons"
               }

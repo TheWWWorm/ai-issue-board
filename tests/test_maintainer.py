@@ -21,6 +21,21 @@ else:
     print("Fix the greeting\\n\\nChanged CHANGELOG.md.")
 """
 
+# Speaks Claude Code's stream-json format: steps, then a result carrying the summary.
+STREAMING_AGENT = """import json, os, pathlib, sys
+sys.stdin.read()
+root = os.getcwd()
+def emit(event):
+    print(json.dumps(event), flush=True)
+emit({"type": "system", "subtype": "init", "model": "test-model"})
+emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Looking at the greeting."},
+      {"type": "tool_use", "name": "Read", "input": {"file_path": root + "/README.md"}}]}})
+emit({"type": "user", "message": {"content": [{"type": "tool_result", "is_error": True, "content": "no such tool"}]}})
+pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
+emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": root + "/CHANGELOG.md"}}]}})
+emit({"type": "result", "subtype": "success", "num_turns": 3, "duration_ms": 65000, "result": "Fix the greeting\\n\\nChanged CHANGELOG.md."})
+"""
+
 
 def git(cwd, *argv):
     return subprocess.run(["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True).stdout.strip()
@@ -113,6 +128,38 @@ class MaintainerWorker(Fixture):
         self.maintain()
         self.assertEqual(git(self.origin, "rev-parse", "main"), before)
         self.assertEqual(git(self.clone, "log", "-1", "--format=%s"), "Fix the greeting")
+
+
+class LiveActivity(Fixture):
+    def activity(self):
+        import json
+        import urllib.request
+        with urllib.request.urlopen(self.url + "/p/project/api/team/activity?worker=board-dev") as response:
+            return json.load(response)
+
+    def test_streamed_agent_steps_and_checks_reach_the_activity_log(self):
+        self.agent.write_text(STREAMING_AGENT)
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        code, err = self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "pass"')
+        self.assertEqual(code, 0, err)
+        lines = self.activity()
+        texts = [line["text"] for line in lines]
+        for expected in (f"Picked up {ident}: Greeting is wrong", "Agent started (test-model)", "Says: Looking at the greeting.",
+                         "Read README.md", "  ↳ failed: no such tool", "Write CHANGELOG.md",
+                         "Agent finished after 3 turns, 1 min 5 s", "All checks passed"):
+            self.assertIn(expected, texts)
+        self.assertTrue(any(t.startswith(f"{ident}: Done: pushed") for t in texts), texts)
+        self.assertTrue(all(line["item"] == ident for line in lines if line["text"] != "Waiting for new issues or commands"))
+        # The summary comes from the result event, not from the raw JSON.
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Fix the greeting")
+        self.assertIn("Changed CHANGELOG.md.", self.board.item(ident)["notes"][-2]["text"])
+
+    def test_failing_check_output_is_reported(self):
+        self.board.add_manual("Greeting is wrong", "", "bug")
+        self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "print(\'2 tests failed\'); raise SystemExit(1)"')
+        texts = "\n".join(line["text"] for line in self.activity())
+        self.assertIn("failed with exit 1", texts)
+        self.assertIn("2 tests failed", texts)
 
 
 class StoppingSafely(Fixture):

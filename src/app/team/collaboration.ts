@@ -6,10 +6,11 @@ import { References } from '../references';
 import { Store } from '../store';
 import { Attachments } from '../tasks/attachments';
 import { Icon } from '../icon';
+import { WorkerActivity } from './worker-activity';
 
 @Component({
   selector: 'lab-collaboration',
-  imports: [FormsModule, DatePipe, Icon, References, Attachments],
+  imports: [FormsModule, DatePipe, Icon, References, Attachments, WorkerActivity],
   templateUrl: './collaboration.html',
   styleUrl: './collaboration.css',
 })
@@ -83,6 +84,15 @@ export class Collaboration {
     }
   }
   readonly labels = labels;
+  /** Workers whose live activity log is open. */
+  readonly watching = signal(new Set<string>());
+  toggleActivity(name: string) {
+    this.watching.update((open) => {
+      const next = new Set(open);
+      if (!next.delete(name)) next.add(name);
+      return next;
+    });
+  }
   readonly workers = computed(() => {
     const now = Date.now();
     const staleAfter = (this.store.board()?.meta.claim_stale_seconds ?? Infinity) * 1000;
@@ -90,10 +100,14 @@ export class Collaboration {
       const seen = worker.seen.includes(' ') ? worker.seen.replace(' ', 'T') + 'Z' : worker.seen;
       const lastActive = Date.parse(seen);
       const tasks = this.store.items().filter((task) => task.worker === worker.name);
+      const doing = worker.doing;
       return {
         ...worker,
         seen,
-        slots: new Set(tasks.map((task) => task.bundle ? 'bundle:' + task.bundle : task.id)).size,
+        now: doing
+          ? { ...doing, at: doing.at.includes(' ') ? doing.at.replace(' ', 'T') + 'Z' : doing.at }
+          : null,
+        slots: new Set(tasks.map((task) => (task.bundle ? 'bundle:' + task.bundle : task.id))).size,
         tasks: tasks.map((task) => {
           const claimed = Date.parse(task.claimed_at);
           return {

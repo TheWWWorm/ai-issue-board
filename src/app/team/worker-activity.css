@@ -1,0 +1,44 @@
+:host {
+  display: block;
+  margin-top: 12px;
+}
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+.muted {
+  color: var(--muted);
+}
+.log {
+  max-height: 420px;
+  overflow: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--canvas, transparent);
+  font: 12px/1.5 ui-monospace, Consolas, monospace;
+}
+.line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+time {
+  color: var(--muted);
+}
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.item {
+  margin: 10px 0 4px;
+  padding: 1px 8px;
+  font: 600 12px/1.6 inherit;
+}
+.item:first-child {
+  margin-top: 0;
+}

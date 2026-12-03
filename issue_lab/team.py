@@ -9,6 +9,11 @@ import sqlite3
 from .boardlib import BoardError, Conflict, utc_now
 
 
+ACTIVITY_LINE = 2000   # characters kept per activity line
+ACTIVITY_KEEP = 3000   # lines kept per worker
+ACTIVITY_PAGE = 500    # lines returned per request
+
+
 def handle(value):
     if not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,39}", value):
         raise BoardError("Choose a worker handle of 1–40 letters, digits, dots, dashes or underscores")
@@ -30,6 +35,11 @@ class Team:
                     item TEXT NOT NULL, text TEXT NOT NULL, at TEXT NOT NULL,
                     request_id TEXT, UNIQUE(author, request_id)
                 );
+                CREATE TABLE IF NOT EXISTS activity (
+                    id INTEGER PRIMARY KEY, worker TEXT NOT NULL, item TEXT NOT NULL,
+                    text TEXT NOT NULL, at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS activity_worker ON activity(worker, id);
             """)
             db.execute("BEGIN IMMEDIATE")
             if "images" not in {row["name"] for row in db.execute("PRAGMA table_info(messages)")}:
@@ -48,6 +58,8 @@ class Team:
     def snapshot(self):
         with self.connection() as db:
             workers = [dict(row) for row in db.execute("SELECT * FROM workers ORDER BY name")]
+            for worker in workers:
+                worker["doing"] = self.latest_step(db, worker["name"])
             recent = [self.message(row) for row in db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT 100")]
         return {"workers": workers, "messages": recent[::-1]}
 
@@ -138,17 +150,69 @@ class Team:
             row = db.execute("SELECT * FROM messages WHERE id=last_insert_rowid()").fetchone()
         return self.message(row)
 
+    @staticmethod
+    def latest_step(db, worker):
+        """The worker's newest line; an indented result line ("↳ passed") is joined to the step it belongs to."""
+        rows = [dict(r) for r in db.execute("SELECT id, item, text, at FROM activity WHERE worker=? ORDER BY id DESC LIMIT 20",
+                                            (worker,))]
+        if not rows:
+            return None
+        latest = rows[0]
+        if latest["text"][:1].isspace():
+            step = next((r for r in rows[1:] if not r["text"][:1].isspace()), None)
+            if step:
+                latest["text"] = step["text"] + " " + latest["text"].strip()
+        return latest
+
+    def log(self, query):
+        """A worker's live activity lines, oldest first: the latest ones, or those after an id."""
+        clauses, values = ["id > ?"], [int(query.get("after", ["0"])[0])]
+        if query.get("worker"):
+            clauses.append("worker = ?")
+            values.append(handle(query["worker"][0]))
+        limit = min(int(query.get("limit", [str(ACTIVITY_PAGE)])[0]), ACTIVITY_PAGE)
+        newest = values[0] == 0  # without a cursor, the latest lines; with one, the next lines in order
+        with self.connection() as db:
+            rows = db.execute("SELECT * FROM activity WHERE " + " AND ".join(clauses)
+                              + f" ORDER BY id {'DESC' if newest else 'ASC'} LIMIT ?", values + [limit])
+            rows = [dict(row) for row in rows]
+        return rows[::-1] if newest else rows
+
+    def record(self, author, body):
+        """Append progress lines a worker reports while it works (what it reads, edits, runs and publishes)."""
+        lines = body.get("lines", [body.get("text", "")])
+        if not isinstance(lines, list) or not 0 < len(lines) <= 200 or not all(isinstance(t, str) for t in lines):
+            raise BoardError("Send 1 to 200 activity lines")
+        lines = [t.rstrip()[:ACTIVITY_LINE] for t in lines if t.strip()]
+        item = body.get("item", "") or ""
+        if item:
+            self.board.item(item)
+        now = utc_now()
+        with self.connection() as db:
+            if not db.execute("UPDATE workers SET seen=? WHERE name=?", (now, author)).rowcount:
+                raise BoardError("Join this project with a worker handle first")
+            db.executemany("INSERT INTO activity(worker, item, text, at) VALUES(?,?,?,?)",
+                           [(author, item, text, now) for text in lines])
+            db.execute("""DELETE FROM activity WHERE worker=? AND id <= (SELECT id FROM activity WHERE worker=?
+                          ORDER BY id DESC LIMIT 1 OFFSET ?)""", (author, author, ACTIVITY_KEEP))
+            last = db.execute("SELECT max(id) FROM activity WHERE worker=?", (author,)).fetchone()[0]
+        return {"worker": author, "added": len(lines), "last": last or 0}
+
     def route(self, method, parts, query, payload):
         if method == "GET" and not parts:
             return self.snapshot()
         if method == "GET" and parts == ["messages"]:
             return self.messages(query)
-        if method != "POST" or parts not in (["join"], ["messages"], ["claim"], ["release"], ["release-stale"]):
+        if method == "GET" and parts == ["activity"]:
+            return self.log(query)
+        if method != "POST" or parts not in (["join"], ["messages"], ["claim"], ["release"], ["release-stale"], ["activity"]):
             raise BoardError("Unknown team operation")
         body = payload()
         author = handle(body.get("worker"))
         if parts == ["join"]:
             return self.register(author, body.get("kind", "agent"))
+        if parts == ["activity"]:
+            return self.record(author, body)
         if parts != ["messages"]:
             return self.claim(parts[0], author, body.get("item", ""), owner=body.get("owner"),
                               claimed_at=body.get("claimed_at"))

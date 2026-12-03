@@ -16,12 +16,33 @@
   font-size: 12px;
   margin: 12px 0 18px;
 }
+.workers .watching {
+  grid-column: 1 / -1;
+}
+.now {
+  margin: -8px 0 12px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.now-label {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.now time {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: 4px;
+}
+.activity-toggle {
+  margin-bottom: 14px;
+}
 .claim-info {
   color: var(--muted);
   font-size: 12px;
 }
 .workers h3 {
-  margin-bottom: 8px;
+  margin: 18px 0 8px;
 }
 .task-link {
   display: grid;

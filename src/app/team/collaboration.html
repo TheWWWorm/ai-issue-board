@@ -18,7 +18,7 @@
 @if (view() === 'workers') {
   <div class="workers">
     @for (w of workers(); track w.name) {
-      <article class="panel">
+      <article class="panel" [class.watching]="watching().has(w.name)">
         <div class="line">
           <div class="row">
             <span class="avatar">{{ w.name.slice(0, 2).toUpperCase() }}</span><strong>{{
@@ -28,8 +28,32 @@
           <span class="pill">{{ w.kind }}</span>
         </div>
         <p class="seen">Last active {{ w.seen | date: 'short' }}</p>
+        @if (w.now) {
+          <p class="now">
+            <span class="now-label">Latest step</span>
+            @if (w.now.item) {
+              <span class="code">{{ w.now.item }}</span>
+            }
+            {{ w.now.text }}
+            <time [attr.datetime]="w.now.at">{{ w.now.at | date: 'shortTime' }}</time>
+          </p>
+        }
+        <button
+          type="button"
+          class="activity-toggle"
+          [attr.aria-expanded]="watching().has(w.name)"
+          (click)="toggleActivity(w.name)"
+        >
+          <lab-icon name="scroll-text" />{{
+            watching().has(w.name) ? 'Hide activity' : 'Show activity'
+          }}
+        </button>
+        @if (watching().has(w.name)) {
+          <lab-worker-activity [worker]="w.name" />
+        }
         <h3>
-          Claim slots <span class="badge">{{ w.slots }} / {{ store.board()?.meta?.claim_limit }}</span>
+          Claim slots
+          <span class="badge">{{ w.slots }} / {{ store.board()?.meta?.claim_limit }}</span>
         </h3>
         @for (t of w.tasks; track t.id) {
           <button class="task-link" (click)="store.open(t.id)">
@@ -42,8 +66,12 @@
             }
           </p>
           @if (t.stale && store.joined() && w.name !== store.actor()) {
-            <button type="button" [disabled]="busy" (click)="releaseStale(t)"
-              [attr.aria-label]="'Release stale claim on ' + t.id">
+            <button
+              type="button"
+              [disabled]="busy"
+              (click)="releaseStale(t)"
+              [attr.aria-label]="'Release stale claim on ' + t.id"
+            >
               Release stale claim
             </button>
           }

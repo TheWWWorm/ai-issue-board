@@ -46,6 +46,8 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | Claim or release | POST /api/team/claim or /api/team/release | worker and item |
 | Release a stale claim | POST /api/team/release-stale | worker, item, owner and claimed_at from the issue |
 | Read or send messages | GET or POST /api/team/messages | GET accepts after, before, recipient and item. POST takes worker, text or images, with optional recipient, item and request_id |
+| Report live progress | POST /api/team/activity | worker, lines (up to 200 short lines) or text, and optional item. Shown under Workers → Show activity |
+| Read a worker's progress | GET /api/team/activity | worker, and after for lines newer than an id. Without after, the latest 500 lines |
 | Recent project events | GET /api/activity | Latest 200 events |
 | Ask an owner | POST /api/questions | title, context, items, options, images and by |
 | Reply to a question | POST /api/questions/ID/replies | text, by and optional images. Set role to agent for follow-ups and asks to false for progress notes |

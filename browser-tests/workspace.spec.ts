@@ -689,11 +689,14 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await page.getByLabel('Title', { exact: true }).fill('What caused the crash?');
   await page.getByLabel(/Suggested answers/).fill(' Driver issue \n\nApplication issue');
   await page.getByLabel(/Links \(/).fill(' https://example.test/crash \n\nREADME.md');
-  await page.getByLabel('Attach files', { exact: true }).first().setInputFiles({
-    name: 'Crash.txt',
-    mimeType: 'text/plain',
-    buffer: Buffer.from('Crash report'),
-  });
+  await page
+    .getByLabel('Attach files', { exact: true })
+    .first()
+    .setInputFiles({
+      name: 'Crash.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('Crash report'),
+    });
   await expect(page.getByRole('button', { name: 'Remove Crash.txt' })).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const question = page.locator('article').filter({ hasText: 'What caused the crash?' });
@@ -719,10 +722,14 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await expect(question.getByRole('button', { name: 'Remove UE4Minidump.dmp' })).toHaveCount(0);
 
   await page.reload();
-  await expect(question.getByRole('button', { name: 'Application issue', exact: true })).toBeVisible();
+  await expect(
+    question.getByRole('button', { name: 'Application issue', exact: true }),
+  ).toBeVisible();
   await question.getByRole('button', { name: 'Driver issue', exact: true }).click();
   await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
-  await expect(question.getByText('Driver issue', { exact: true }).and(question.locator('p span'))).toBeVisible();
+  await expect(
+    question.getByText('Driver issue', { exact: true }).and(question.locator('p span')),
+  ).toBeVisible();
 
   await question.getByLabel('Attach files', { exact: true }).setInputFiles({
     name: 'Resolution.txt',
@@ -733,7 +740,9 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await expect(question.getByRole('link', { name: 'Resolution.txt' })).toBeVisible();
 
   await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('open');
-  const existing = page.locator('article').filter({ hasText: 'Should topic pages include archived articles?' });
+  const existing = page
+    .locator('article')
+    .filter({ hasText: 'Should topic pages include archived articles?' });
   await existing.getByRole('button', { name: 'Include archived articles', exact: true }).click();
   await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
   await expect(existing).toHaveAttribute('data-state', 'answered');
@@ -744,9 +753,14 @@ test('edit and reload the project Markdown source list', async ({ host, page, re
   await page.getByRole('link', { name: 'Sources', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Markdown sources' })).toBeVisible();
   const editor = page.getByLabel('Record list (JSON)');
-  const records = [{
-    path: 'reviews/audit.md', prefix: 'AUD', label: 'External audit', shapes: ['priority-headings'],
-  }];
+  const records = [
+    {
+      path: 'reviews/audit.md',
+      prefix: 'AUD',
+      label: 'External audit',
+      shapes: ['priority-headings'],
+    },
+  ];
   await editor.fill(JSON.stringify(records));
   await page.getByRole('button', { name: 'Save sources' }).click();
   await expect(page.getByRole('status')).toHaveText('Sources saved.');
@@ -755,4 +769,35 @@ test('edit and reload the project Markdown source list', async ({ host, page, re
   expect((await stored.json()).records).toEqual(records);
   await page.reload();
   await expect(editor).toHaveValue(JSON.stringify(records, null, 2));
+});
+
+test('the workers page shows a live activity log of what an agent is doing', async ({
+  host,
+  page,
+}) => {
+  test.slow(); // waits for two-second activity polls
+  await page.goto(host);
+  const api = new URL('api/', page.url()).href;
+  const report = (lines: string[]) =>
+    page.request.post(api + 'team/activity', { data: { worker: 'builder', lines } });
+  await page.request.post(api + 'team/join', { data: { worker: 'builder', kind: 'agent' } });
+  expect((await report(['Read src/app/app.ts', 'Run: npm test'])).ok()).toBe(true);
+  await page.getByRole('link', { name: 'Workers', exact: true }).click();
+  const card = page.locator('article', { has: page.getByText('builder', { exact: true }) });
+  await expect(card.getByText('Run: npm test')).toBeVisible({ timeout: 20000 });
+  const toggle = card.getByRole('button', { name: 'Show activity' });
+  await toggle.click();
+  await expect(card.getByRole('button', { name: 'Hide activity' })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  const log = card.getByRole('log', { name: 'Activity of builder' });
+  await expect(log.getByText('Read src/app/app.ts')).toBeVisible();
+  await report(['  ↳ passed in 12 s']);
+  await expect(log.getByText('↳ passed in 12 s')).toBeVisible({ timeout: 20000 });
+  await card.getByRole('button', { name: 'Pause' }).click();
+  await expect(card.getByRole('button', { name: 'Resume' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });

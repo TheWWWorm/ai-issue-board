@@ -17,6 +17,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
+from .activity import AgentOutput, Reporter, clip
 from .boardlib import BoardError
 
 RULES = """Rules for this task:
@@ -51,6 +52,13 @@ class Maintainer:
         self.allowed = {n.strip().lower() for n in args.allow_from.split(",") if n.strip()}
         self.state_path = self.clone.parent / f".{self.clone.name}.maintainer.json"
         self.state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {"tried": {}}
+        self.item = ""  # issue being worked, for the activity log
+        self.reporter = Reporter(lambda item, lines: self.api(
+            "POST", f"/p/{self.project}/api/team/activity", {"worker": args.worker, "item": item, "lines": lines}))
+
+    def say(self, text):
+        """Report a step to the board's live activity log (and this worker's own log)."""
+        self.reporter.say(text, self.item)
 
     # -- helpers -------------------------------------------------------------
     def api(self, method, path, body=None):
@@ -61,10 +69,19 @@ class Maintainer:
         self.state_path.write_text(json.dumps(self.state, indent=1))
 
     def run(self, *argv, check=True, timeout=1800, quiet=False):
+        shown = " ".join(map(str, argv))
         if not quiet:
-            log("$ " + " ".join(map(str, argv)))
+            self.say("Run: " + shown)
+        started = time.monotonic()
         done = subprocess.run(list(map(str, argv)), cwd=self.clone, capture_output=True, text=True, timeout=timeout,
                               encoding="utf-8", errors="replace")
+        if not quiet:
+            took = f"{time.monotonic() - started:.0f} s"
+            if done.returncode:
+                tail = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()][-15:]
+                self.say(f"  ↳ failed with exit {done.returncode} after {took}:\n" + "\n".join("    " + clip(t, 300) for t in tail))
+            else:
+                self.say(f"  ↳ passed in {took}")
         if check and done.returncode:
             raise RuntimeError(f"{' '.join(map(str, argv[:3]))} failed:\n{(done.stdout + done.stderr)[-3000:]}")
         return done
@@ -101,6 +118,7 @@ class Maintainer:
 
     # -- doing work ----------------------------------------------------------
     def prepare(self, branch):
+        self.say(f"Preparing a clean checkout of {self.args.base} on branch {branch}")
         if not (self.clone / ".git").exists():
             self.clone.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "clone", self.args.repo, str(self.clone)], check=True, capture_output=True)
@@ -128,23 +146,57 @@ class Maintainer:
         rules = RULES.format(repo=self.args.repo, clone=self.clone, branch=branch,
                              checks=", ".join(" ".join(c) for c in self.checks) or "none configured")
         prompt = f"{task}\n\n{rules}\n"
-        done = subprocess.run(self.program, input=prompt, cwd=self.clone, capture_output=True, text=True,
-                              timeout=self.args.timeout, encoding="utf-8", errors="replace")
-        output = (done.stdout or "").strip() or (done.stderr or "").strip()[-4000:]
-        if done.returncode:
-            raise RuntimeError(f"{self.program[0]} exited with {done.returncode}:\n{output[-3000:]}")
-        return output
+        name = next((Path(a).name for a in self.program if a != "env" and "=" not in a), "agent")
+        self.say(f"Handing the task to the agent ({name})")
+        output = AgentOutput(self.say, str(self.clone))
+        import threading
+        proc = subprocess.Popen(self.program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                cwd=self.clone, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                                start_new_session=os.name != "nt")
+        readers = [threading.Thread(target=lambda stream=stream, handle=handle: [handle(line) for line in stream], daemon=True)
+                   for stream, handle in ((proc.stdout, output.stdout), (proc.stderr, output.stderr))]
+        for reader in readers:
+            reader.start()
+        try:
+            try:
+                proc.stdin.write(prompt)
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            code = proc.wait(timeout=self.args.timeout)
+        except BaseException:
+            # Stopped, timed out or interrupted: end the agent and anything it started.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL) if os.name != "nt" else proc.kill()
+            except OSError:
+                pass
+            proc.wait()
+            self.say("Agent stopped before it finished")
+            raise
+        finally:
+            for reader in readers:
+                reader.join(5)
+            proc.stdout.close()
+            proc.stderr.close()
+        summary = output.summary()
+        if code:
+            raise RuntimeError(f"{self.program[0]} exited with {code}:\n{summary[-3000:]}")
+        return summary
 
     def publish(self, ident, title, summary, branch):
         """Commit, check and publish. Returns a description of where the change went, or None if nothing changed."""
         if not self.git("status", "--porcelain"):
+            self.say("The agent changed no files")
             return None
         subject = next((line.strip("# *`").strip() for line in summary.splitlines() if line.strip()), "")[:72] or f"Resolve {ident}"
+        changed = self.git("status", "--porcelain").splitlines()
+        self.say(f"Committing {len(changed)} changed file(s): " + clip(", ".join(line[3:] for line in changed), 400))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", subject, "-m", f"{ident}: {title}\n\nWorked by {self.args.worker} through AI Issue Board.")
         for argv in self.checks:
             self.run(*argv)
         commit = self.git("rev-parse", "HEAD")
+        self.say("All checks passed" if self.checks else "No checks configured")
         if self.args.publish == "none":
             return f"committed {commit[:12]} on {branch} in {self.clone} (not published)"
         if self.args.publish == "branch":
@@ -153,6 +205,7 @@ class Maintainer:
         # main: only fast-forward; if main moved meanwhile, rebase once and re-run the checks.
         pushed = self.run("git", "push", "-q", "origin", f"HEAD:{self.args.base}", check=False, quiet=True)
         if pushed.returncode:
+            self.say(f"{self.args.base} moved meanwhile; rebasing and checking again")
             self.git("fetch", "origin")
             self.git("rebase", "-q", f"origin/{self.args.base}")
             for argv in self.checks:
@@ -168,6 +221,8 @@ class Maintainer:
         except BoardError as error:
             log(f"could not claim {ident}: {error}")
             return
+        self.item = ident
+        self.say(f"Picked up {ident}: {item['title']}")
         full = self.api("GET", f"/p/{self.project}/api/items/{ident}")
         notes = "\n".join(f"- {n['by']} ({n['at']}): {n['text']}" for n in full.get("notes", []) if n.get("text"))
         task = (f"Resolve issue {ident} of the {self.project} board ({full.get('type')}): {full['title']}\n\n"
@@ -197,7 +252,9 @@ class Maintainer:
                 if not interrupted:
                     self.state["tried"][ident] = fingerprint(self.api("GET", f"/p/{self.project}/api/items/{ident}"))
                     self.save()
-            log(f"{ident}: {'fixed' if status else 'interrupted' if interrupted else 'left open'}")
+            self.say(f"{ident}: " + (text.splitlines()[0] if status else "interrupted" if interrupted else "left open. " + clip(text, 300)))
+            self.item = ""
+            self.reporter.close()
         if interrupted:
             raise Interrupted()
 
@@ -211,6 +268,7 @@ class Maintainer:
             log(f"could not accept command #{cid}: {error}")
             return
         branch = f"{self.args.worker}/command-{cid}"
+        self.say(f"Accepted command #{cid} from {command['author']}: {clip(command['text'], 200)}")
         ok, text = False, ""
         try:
             self.prepare(branch)
@@ -226,6 +284,8 @@ class Maintainer:
         except (RuntimeError, subprocess.SubprocessError, OSError, BoardError) as error:
             text = f"Failed, nothing was published.\n\n{error}"
         self.api("POST", f"/api/workspace/commands/{cid}/finish", {"worker": self.args.worker, "ok": ok, "result": text[-60000:]})
+        self.say(f"Command #{cid} {'done' if ok else 'failed: ' + clip(text, 300)}")
+        self.reporter.close()
 
     @staticmethod
     def stop(*_):
@@ -269,6 +329,7 @@ class Maintainer:
         self.api("POST", "/api/workspace/team/join", {"worker": self.args.worker, "kind": "agent"})
         log(f"{self.args.worker} maintaining {self.project} in {self.clone} (publish: {self.args.publish})")
         self.release_leftovers()
+        idle = False
         while True:
             if self.release_changed() and not self.args.once:
                 log("a new release is live; restarting onto it")
@@ -276,21 +337,28 @@ class Maintainer:
             try:
                 command = self.next_command()
                 if command:
+                    idle = False
                     self.work_command(command)
                     continue
                 item = self.next_issue()
                 if item:
+                    idle = False
                     self.work_issue(item)
                     if self.args.once:
                         return 0
                     continue
                 if self.args.once:
                     return 0
+                if not idle:
+                    self.say("Waiting for new issues or commands")
+                    self.reporter.close()
+                    idle = True
                 # Sleep until a command arrives or the poll interval passes.
                 query = urllib.parse.urlencode({"to": self.args.worker, "timeout": min(self.args.poll, 55)})
                 self.api("GET", f"/api/workspace/commands/wait?{query}")
             except Interrupted:
                 log("stopped")
+                self.reporter.close()
                 return 0
             except BoardError as error:
                 log(f"board unavailable: {error}")

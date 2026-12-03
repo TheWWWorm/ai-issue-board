@@ -4,6 +4,7 @@ import json
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.error import HTTPError
@@ -52,6 +53,31 @@ class SharedHost(unittest.TestCase):
         team = Team(self.board, path)
         self.assertEqual(team.snapshot()["messages"][0]["images"], [])
         self.assertEqual(Team(self.board, path).messages({})[0]["text"], "Earlier handoff")
+
+    def test_worker_activity_is_logged_paged_and_shown_as_current_step(self):
+        status, added = self.call("team/activity", {"worker": "agent", "item": self.item,
+                                                     "lines": ["Read README.md", "", "Ran npm test: passed"]})
+        self.assertEqual((status, added["added"]), (200, 2))
+        self.call("team/activity", {"worker": "editor", "text": "Reviewing"})
+        status, lines = self.call("team/activity?worker=agent")
+        self.assertEqual([line["text"] for line in lines], ["Read README.md", "Ran npm test: passed"])
+        self.assertEqual(lines[0]["item"], self.item)
+        status, newer = self.call(f"team/activity?worker=agent&after={lines[0]['id']}")
+        self.assertEqual([line["text"] for line in newer], ["Ran npm test: passed"])
+        doing = {w["name"]: w["doing"] for w in self.call("team")[1]["workers"]}
+        self.assertEqual(doing["agent"]["text"], "Ran npm test: passed")
+        self.call("team/activity", {"worker": "agent", "lines": ["Run: npm run build", "  ↳ passed in 9 s"]})
+        doing = {w["name"]: w["doing"] for w in self.call("team")[1]["workers"]}
+        self.assertEqual(doing["agent"]["text"], "Run: npm run build ↳ passed in 9 s")
+        self.assertEqual(doing["editor"]["text"], "Reviewing")
+        self.assertEqual(self.call("team/activity", {"worker": "agent", "item": "NOPE-1", "text": "x"})[0], 400)
+        self.assertEqual(self.call("team/activity", {"worker": "agent", "lines": "not a list"})[0], 400)
+
+    def test_activity_keeps_only_the_latest_lines(self):
+        import issue_lab.team as team_module
+        with unittest.mock.patch.object(team_module, "ACTIVITY_KEEP", 3):
+            self.call("team/activity", {"worker": "agent", "lines": [f"step {n}" for n in range(5)]})
+        self.assertEqual([line["text"] for line in self.call("team/activity?worker=agent")[1]], ["step 2", "step 3", "step 4"])
 
     def test_two_workers_cannot_claim_the_same_issue(self):
         def claim(name):

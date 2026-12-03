@@ -204,12 +204,16 @@ For each unclaimed issue with status New (bugs, features, tasks and issues, most
 3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main` (rebasing and re-checking once if main moved), and the host then deploys it after its own build and tests. `branch` pushes the branch for review. `none` keeps the commit in the clone.
 4. notes the outcome on the issue, sets it to **Fixed in source** when something was published, and releases the claim.
 
+While it works, the maintainer reports each step to the board. These steps are cloning, setup, files the agent reads and edits, commands it runs, every check with its result (and the end of its output when it fails), and the push. Open **Workers** and choose **Show activity** on its card to follow along live; the card itself shows the latest step. The same lines go to `~/AIBoard/logs/worker-NAME.log`. Agents that stream JSON events are shown step by step: add `--output-format stream-json --verbose` to Claude Code. Other agents' output is shown line by line.
+
 To use Claude Code as the agent, create a long-lived token with `claude setup-token` and save it to a file only you can read. Boot daemons cannot use the keychain sign-in. Give the worker the file under `secrets` in `config.json`. The supervisor passes it to that worker's environment only, and waits for the file if it is missing:
 
 ```json
 {"worker": "board-dev", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": "~/AIBoard/keys/claude-token"},
- "args": ["maintain", "--exec", "claude -p --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(git diff:*)','Bash(git status)'", "…"]}
+ "args": ["maintain", "--exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(git diff:*)','Bash(git status)'", "…"]}
 ```
+
+`CLAUDE_CONFIG_DIR` and `--strict-mcp-config` keep the worker apart from your own Claude Code setup. Without them it would load your user `CLAUDE.md`, settings and MCP servers, including your own `aiboard` connection under your handle.
 
 Claude Code has no OS sandbox. Its permission rules let it edit files in the clone and run only the listed commands. Everything else, including `git commit` and `git push`, is denied in headless mode.
 
