@@ -142,6 +142,39 @@ class MaintainerWorker(Fixture):
         self.assertEqual(self.board.item(ident)["status"], "fixed", self.board.item(ident)["notes"][-2]["text"])
         self.assertEqual(git(self.origin, "show", "main:README.md"), "hello from main")
 
+    def test_a_change_containing_a_secret_is_never_published(self):
+        secret = "sk-test-0123456789abcdef0123"
+        self.agent.write_text("import os, pathlib, sys\nsys.stdin.read()\n"
+                              "pathlib.Path('leak.txt').write_text(os.environ['TRACE_TOKEN'])\nprint('Add notes')\n")
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        before = git(self.origin, "rev-parse", "main")
+        with unittest.mock.patch.dict("os.environ", {"TRACE_TOKEN": secret}):
+            self.maintain("--publish", "main")
+        self.assertEqual(git(self.origin, "rev-parse", "main"), before)
+        note = self.board.item(ident)["notes"][-2]["text"]
+        self.assertIn("Refused to publish", note)
+        self.assertIn("TRACE_TOKEN", note)
+        self.assertNotIn(secret, note)
+
+    def test_an_agent_commit_is_recommitted_through_the_checks(self):
+        self.agent.write_text("import pathlib, subprocess, sys\nsys.stdin.read()\n"
+                              "pathlib.Path('CHANGELOG.md').write_text('fixed\\n')\n"
+                              "subprocess.run(['git', 'add', '-A'], check=True)\n"
+                              "subprocess.run(['git', 'commit', '-qm', 'agent commit'], check=True)\n"
+                              "print('Fix the greeting')\n")
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        code, err = self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "pass"')
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.board.item(ident)["status"], "fixed")
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Fix the greeting")
+        self.assertEqual(git(self.origin, "show", "main:CHANGELOG.md"), "fixed")
+
+    def test_notes_are_added_to_the_agent_rules(self):
+        self.agent.write_text("import sys\nprint('Nothing to change: ' + ('SANDBOX-HINT' in sys.stdin.read()) * 'saw the note')\n")
+        ident = self.board.add_manual("Do nothing yet", "", "feature")["id"]
+        self.maintain("--note", "SANDBOX-HINT: run browser tests without pipes")
+        self.assertIn("saw the note", self.board.item(ident)["notes"][-2]["text"])
+
     def test_local_publish_keeps_commits_in_the_clone(self):
         self.board.add_manual("Greeting is wrong", "", "bug")
         before = git(self.origin, "rev-parse", "main")

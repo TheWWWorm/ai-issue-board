@@ -200,7 +200,7 @@ python3.12 ~/AIBoard/bin/host.py worker add board-dev -- maintain --project ai-i
 For each unclaimed issue with status New (bugs, features, tasks and issues, most urgent first), it:
 
 1. claims the issue and resets its clone to a fresh branch `WORKER/ISSUE-ID` from `origin/main`, then runs `--setup`.
-2. gives the agent the issue, its notes and the rules. The agent edits files inside its CLI's sandbox, without network access, and must not commit or push.
+2. gives the agent the issue, its notes and the rules. The agent works inside its CLI's sandbox: it edits files and runs commands in the clone, with network access only where the sandbox allows, and must not commit or push.
 3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main` (rebasing and re-checking once if main moved), and the host then deploys it after its own build and tests. `branch` pushes the branch for review. `none` keeps the commit in the clone.
 4. notes the outcome on the issue, sets it to **Fixed in source** when something was published, and releases the claim.
 
@@ -210,12 +210,33 @@ To use Claude Code as the agent, create a long-lived token with `claude setup-to
 
 ```json
 {"worker": "board-dev", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": "~/AIBoard/keys/claude-token"},
- "args": ["maintain", "--exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(npm run test:browser)','Bash(npx playwright test:*)','Bash(git diff:*)','Bash(git status)'", "…"]}
+ "args": ["maintain", "--exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep",
+          "--note", "Browser tests cannot start inside your sandbox. Run them as one plain command without pipes or &&, for example `npm run test:browser` or `npx playwright test -g NAME`; those run outside it.",
+          "…"]}
 ```
 
 `CLAUDE_CONFIG_DIR` and `--strict-mcp-config` keep the worker apart from your own Claude Code setup. Without them it would load your user `CLAUDE.md`, settings and MCP servers, including your own `aiboard` connection under your handle.
 
-Claude Code has no OS sandbox. Its permission rules let it edit files in the clone, run read-only commands such as `cat`, `grep` or `git log`, and run the listed commands. Everything else, including `git commit` and `git push`, is denied in headless mode.
+Give the worker Claude Code's sandbox in `~/AIBoard/claude-home/settings.json` (mode 600), so it can develop freely without reaching anything else:
+
+```json
+{
+  "permissions": {
+    "allow": ["Bash(npm run test:browser*)", "Bash(npx playwright test*)"],
+    "deny": ["Read(//Users/YOU/AIBoard/keys/**)", "Read(//Users/YOU/AIBoard/token)", "Read(//Users/YOU/AIBoard/data/**)",
+             "Read(//Users/YOU/AIBoard/backups/**)", "Read(//Users/YOU/.ssh/**)", "Read(//Users/YOU/.claude/**)"]
+  },
+  "sandbox": {
+    "enabled": true, "failIfUnavailable": true, "autoAllowBashIfSandboxed": true, "allowUnsandboxedCommands": false,
+    "excludedCommands": ["npm run test:browser*", "npx playwright test*"],
+    "filesystem": {"allowWrite": ["~/.npm"],
+                   "denyRead": ["~/AIBoard/keys", "~/AIBoard/token", "~/AIBoard/data", "~/AIBoard/backups", "~/.ssh", "~/.claude"]},
+    "network": {"allowedDomains": ["registry.npmjs.org"], "allowLocalBinding": true}
+  }
+}
+```
+
+Inside the sandbox the agent runs any command: targeted tests, scripts, formatters, `sed`, package installs from npm. Writes stay in its clone (and the npm cache). The network reaches only the npm registry. The host's keys, token, board data and your own agent settings cannot be read, and the Claude token is not visible to its commands. Chromium cannot start inside the macOS sandbox, so the browser test commands run outside it. So do the maintainer's own checks: they run the change's code with your user's rights before it is published. Before committing, the maintainer refuses any change that contains one of the worker's secrets (environment values named like `*TOKEN*`, `*SECRET*`, `*PASSWORD*` or `*API_KEY*`, and the deploy key). If the agent commits by itself, its commit is undone and the changes go through the checks like any other.
 
 An attempt that changes nothing or fails is not repeated until someone adds a note or edits the issue, for example by answering the agent's question. Commands from `--allow-from` handles are worked the same way and finished with the result. Boot daemons cannot read the login keychain, so HTTPS pushes that rely on it fail there. Give the maintainer a deploy key instead. It only grants access to that one repository:
 

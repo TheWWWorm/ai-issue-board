@@ -128,8 +128,30 @@ class Maintainer:
         self.git("checkout", "-q", "-f", "-B", branch, f"origin/{self.args.base}")
         self.git("reset", "-q", "--hard", f"origin/{self.args.base}")
         self.git("clean", "-q", "-fdx", "-e", "node_modules")
+        self.base = self.git("rev-parse", "HEAD")
         for argv in [shlex.split(c) for c in self.args.setup]:
             self.run(*argv)
+
+    def secrets(self):
+        """Values that must never be published: this worker's tokens and keys, as names and values."""
+        found = [(name, value) for name, value in os.environ.items()
+                 if any(word in name.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "API_KEY")) and len(value) >= 16]
+        if self.args.ssh_key:
+            key = Path(self.args.ssh_key).expanduser()
+            if key.is_file():
+                text = key.read_text(errors="replace")
+                found += [("the deploy key", line.strip()) for line in text.splitlines() if len(line.strip()) >= 40]
+        return found
+
+    def refuse_secrets(self):
+        """Stop before committing a change that contains one of this worker's secrets."""
+        staged = self.run("git", "diff", "--cached", "--text", quiet=True).stdout
+        leaked = sorted({name for name, value in self.secrets() if value in staged})
+        if leaked:
+            self.git("reset", "-q", "--hard", "HEAD")
+            self.say(entry("error", "Refused to publish: the change contains " + ", ".join(leaked)))
+            raise RuntimeError("Refused to publish: the change contains a secret of this worker ("
+                               + ", ".join(leaked) + "). Nothing was committed.")
 
     def configure_push(self):
         """Push over SSH with a key of its own (a deploy key), so publishing works without a login keychain."""
@@ -146,6 +168,7 @@ class Maintainer:
     def ask_agent(self, task, branch):
         rules = RULES.format(repo=self.args.repo, clone=self.clone, branch=branch,
                              checks=", ".join(" ".join(c) for c in self.checks) or "none configured")
+        rules += "".join(f"\n- {note}" for note in getattr(self.args, "note", None) or [])
         prompt = f"{task}\n\n{rules}\n"
         name = next((Path(a).name for a in self.program if a != "env" and "=" not in a), "agent")
         self.say(f"Handing the task to the agent ({name})")
@@ -186,6 +209,10 @@ class Maintainer:
 
     def publish(self, ident, title, summary, branch):
         """Commit, check and publish. Returns a description of where the change went, or None if nothing changed."""
+        if getattr(self, "base", None) and self.git("rev-parse", "HEAD") != self.base:
+            # The agent committed by itself: keep its changes, but commit them here, through the checks.
+            self.git("reset", "-q", "--soft", self.base)
+            self.say("The agent made its own commit; recommitting its changes through the checks")
         if not self.git("status", "--porcelain"):
             self.say("The agent changed no files")
             return None
@@ -193,6 +220,7 @@ class Maintainer:
         changed = self.git("status", "--porcelain").splitlines()
         self.say(f"Committing {len(changed)} changed file(s): " + clip(", ".join(line.split(None, 1)[-1] for line in changed), 400))
         self.git("add", "-A")
+        self.refuse_secrets()
         self.git("commit", "-q", "-m", subject, "-m", f"{ident}: {title}\n\nWorked by {self.args.worker} through AI Issue Board.")
         for argv in self.checks:
             self.run(*argv)
@@ -384,6 +412,8 @@ def maintain_args(actions):
                    help="where passing changes go: push to base, push a branch per issue, or keep them local")
     m.add_argument("--push-url", help="URL to push to, for example git@github.com:OWNER/REPO.git")
     m.add_argument("--ssh-key", help="private key for pushing over SSH; known_hosts beside it pins the server")
+    m.add_argument("--note", action="append", default=[],
+                   help="extra rule for the agent, for example how to run checks in its sandbox (repeatable)")
     m.add_argument("--setup", action="append", default=[], help="command run in the clone before the agent (repeatable)")
     m.add_argument("--check", action="append", default=[], help="command that must pass before publishing (repeatable)")
     m.add_argument("--timeout", type=float, default=3600)
