@@ -1,4 +1,4 @@
-"""Network commands for development workers using the shared host."""
+"""Network commands for scripts and workers using the shared host."""
 import base64
 import json
 import os
@@ -8,7 +8,7 @@ import urllib.request
 
 from pathlib import Path
 
-from .boardlib import BoardError, MAX_IMAGE
+from .boardlib import Board, BoardError, MAX_IMAGE
 from .maintainer import Maintainer, maintain_args
 
 
@@ -192,9 +192,14 @@ def run_commands(args):
     return 0
 
 
+def access_token(token):
+    if not token and os.environ.get("BOARD_TOKEN_FILE"):
+        return Path(os.environ["BOARD_TOKEN_FILE"]).expanduser().read_text(encoding="utf-8").strip()
+    return token
+
+
 def run_team(args):
-    if not args.token and os.environ.get("BOARD_TOKEN_FILE"):
-        args.token = Path(os.environ["BOARD_TOKEN_FILE"]).expanduser().read_text(encoding="utf-8").strip()
+    args.token = access_token(args.token)
     if args.action == "maintain":
         need_worker(args)
         return Maintainer(args, lambda method, path, body=None: request_json(args, method, path, body, timeout=90)).loop()
@@ -247,3 +252,43 @@ def request_json(args, method, path, body=None, timeout=60):
         raise BoardError(f"HTTP {error.code}: {error.read().decode(errors='replace')}") from error
     except OSError as error:
         raise BoardError(f"Cannot reach board host: {error}") from error
+
+
+class RemoteBoard:
+    """Board operations used by the network CLI."""
+
+    light = staticmethod(Board.light)
+    images_dir = None
+
+    def __init__(self, url):
+        self.url = url
+        self.worker = os.environ.get("BOARD_AUTHOR", "agent")
+        self.token = access_token(os.environ.get("BOARD_TOKEN"))
+
+    def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False):
+        filters = {"status": status, "source": source, "bundle": bundle, "area": area,
+                   "priority": priority, "text": text, "open": "true" if open_only else None}
+        query = urllib.parse.urlencode({key: value for key, value in filters.items() if value is not None})
+        return request_json(self, "GET", "/api/items?" + query)
+
+    def item(self, ident):
+        return request_json(self, "GET", self.item_path(ident))
+
+    def set_item(self, ident, *, actor="", **changes):
+        # The transport uses BOARD_AUTHOR, the same author the CLI passes locally.
+        return request_json(self, "PATCH", self.item_path(ident), changes)
+
+    def add_note(self, ident, text, by="", images=None):
+        return request_json(self, "POST", self.item_path(ident) + "/notes",
+                            {"text": text, "by": by, "images": images})
+
+    def store_image_file(self, path):
+        file = Path(path)
+        if not file.is_file() or file.stat().st_size > MAX_IMAGE:
+            raise BoardError(f"Choose a picture of up to 15 MB: {path}")
+        return request_json(self, "POST", "/api/images",
+                            {"data": base64.b64encode(file.read_bytes()).decode("ascii")})["file"]
+
+    @staticmethod
+    def item_path(ident):
+        return "/api/items/" + urllib.parse.quote(ident, safe="")

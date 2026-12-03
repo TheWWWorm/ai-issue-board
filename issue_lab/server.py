@@ -16,6 +16,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .boardlib import ATTACHMENT_TEXT_SUFFIXES, MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
+from .boardlib import STATUSES, canon_status
 from .team import Conflict, handle
 from .workspace import Workspace
 from .mcp import Endpoint
@@ -335,12 +336,24 @@ class Handler(BaseHTTPRequestHandler):
             name = board.store_image(base64.b64decode(data.split(",", 1)[-1], validate=True))
             return {"file": name, "url": (f"/p/{key}" if self.scoped else "") + f"/images/{name}"}
         if rest[:1] == ["items"]:
+            if method == "GET" and len(rest) == 1:
+                status = query.get("status", [None])[0]
+                if status is not None and canon_status(status) not in STATUSES:
+                    raise BoardError(f"status must be one of {', '.join(STATUSES)}")
+                filters = {name: query[name][0] for name in ("source", "bundle", "area", "text") if name in query}
+                if "priority" in query:
+                    filters["priority"] = int(query["priority"][0])
+                    if filters["priority"] not in (1, 2, 3, 4):
+                        raise BoardError("priority must be 1 to 4")
+                return board.select(status=status, open_only=query.get("open") == ["true"], **filters)
             if method == "POST" and len(rest) == 1:
                 body = self.payload()
                 item = board.add_manual(body.get("title", ""), body.get("body", ""), body.get("type", "task"),
                                         body.get("area", ""), priority=body.get("priority"), bundle=body.get("bundle"),
                                         images=body.get("images"), by=body.get("by", ""))
                 return board.light(item)
+            if len(rest) == 1:
+                return self.json({"error": "not found"}, 404)
             ident = rest[1]
             if method == "GET" and len(rest) == 2:
                 return {**board.item(ident), "similar": board.similar(ident)}

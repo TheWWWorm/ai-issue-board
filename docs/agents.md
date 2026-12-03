@@ -36,6 +36,7 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | Operation | Method and route | Request |
 | --- | --- | --- |
 | Overview and change token | GET /api/board or /api/rev | None |
+| List issues with links | GET /api/items | Optional status and other list filters |
 | One issue, notes, links, suggested duplicates | GET /api/items/ID | None |
 | Create an issue | POST /api/items | title, optional body, type, area, priority, bundle, images and by |
 | Change fields | PATCH /api/items/ID | Changed fields only |
@@ -50,6 +51,34 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | Close or reopen | PATCH /api/questions/ID | closed, a boolean |
 | Create a bundle | POST /api/bundles | title and optional description |
 | Refresh GitHub cache | POST /api/sync | Empty JSON object |
+
+### Script REST API
+
+Use the project URL `http://HOST:PORT/p/PROJECT` as the base for every request. On a network host, send `Authorization: Bearer TOKEN` when required by the [host configuration](hosting.md#connecting-other-machines). Send JSON objects with `Content-Type: application/json` for writes.
+
+| Request | Successful response (HTTP 200) |
+| --- | --- |
+| `GET /api/items?status=tested` | Array of matching issues, including `id`, `status`, `links` and `auto_links`. Both link arrays contain objects with `url` and `title`. Repository-relative URLs refer to paths in the owning project. Results are ordered by priority then newest update, with no limit or pagination. |
+| `GET /api/items/ID` | Issue details, including links, notes and suggested duplicates. |
+| `POST /api/items/ID/notes` with `{"text":"<result and package SHA-256>","by":"packaged_checks"}` | Updated issue. The server appends a dated note with the supplied author. |
+| `PATCH /api/items/ID` with `{"status":"verified"}` | Updated issue. Send `X-Board-Worker: packaged_checks` to label the status change in activity. |
+
+Status filters accept `new`, `active`, `fixed`, `tested`, `verified` and `closed` (`resolved` is a legacy alias for `fixed`). Omit the filter for all statuses. Other optional filters are `source`, `bundle`, `area`, `priority` (1–4), `text` (search words) and `open=true` (exclude closed issues).
+
+For packaged checks, run the tests identified in the issue links, add a note containing the package's 64-character hexadecimal SHA-256 for each passing issue, then PATCH its status to `verified`. The two writes are separate requests. Repeating a note POST appends another note, so read the issue's notes before retrying after an uncertain response. The server applies the same status rules as the local board, including requiring a package digest in a note for `verified` by default.
+
+Errors return a JSON object with an `error` message. HTTP 400 covers invalid JSON, filters or issue fields, missing issues, empty notes without attachments, and an attempt to verify without the required digest. HTTP 401 means the access token is missing or invalid. HTTP 403 means the request was refused by the host, origin or write content-type checks. HTTP 404 means the route is unknown. HTTP 503 can indicate a timed-out board lock.
+
+The existing CLI commands can use the same project URL. Set `BOARD_TOKEN` or `BOARD_TOKEN_FILE` for authentication and `BOARD_AUTHOR` for activity attribution and the default note author.
+
+```sh
+python board.py --url "$BOARD_URL" list --status tested --json
+python board.py --url "$BOARD_URL" show "$ISSUE_ID" --json
+python board.py --url "$BOARD_URL" note "$ISSUE_ID" "Passed on package SHA-256 $PACKAGE_SHA256" --by packaged_checks
+BOARD_AUTHOR=packaged_checks python board.py --url "$BOARD_URL" set "$ISSUE_ID" --status verified
+```
+
+Set `BOARD_URL` to the project base URL shown above. As in the local CLI, `list --json` returns summary rows and `show --json` includes the links. Use the REST list to read all matching links in one request.
 
 Upload each picture to the issuing project with `POST /p/PROJECT/api/images` and the JSON field `data` containing base64. Pass the returned filenames in `images` when creating an issue, note, question, reply or project message. The CLI handles uploads and scoping with `team send --image FILE` or `team --workspace send --image FILE`. Repeat `--image` to attach multiple pictures. For workspace messages sent over HTTP, qualify each filename as `PROJECT/FILENAME` so clients can open `/p/PROJECT/images/FILENAME` from any board. A note, reply or message can contain pictures alone.
 

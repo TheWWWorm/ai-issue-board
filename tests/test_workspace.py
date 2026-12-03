@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -27,15 +30,53 @@ class WorkspaceHost(unittest.TestCase):
         self.call("/api/workspace/projects", {"name":"Demiurges","prefix":"TASK"})
         self.call("/p/demiurges/api/items", {"title":"First Demiurges issue"})
 
-    def call(self,path,body=None):
+    def call(self,path,body=None,method=None):
         req = Request(self.url + path,data=json.dumps(body).encode() if body is not None else None,
-                      headers={"Content-Type":"application/json"})
+                      headers={"Content-Type":"application/json"}, method=method)
         try:
             with urlopen(req,timeout=10) as response:
                 return response.status, json.load(response)
         except HTTPError as error:
             with error:
                 return error.code, json.load(error)
+
+    def test_packaged_checks_over_http_and_remote_cli(self):
+        project_url = self.url + "/p/demiurges"
+        items = "/p/demiurges/api/items"
+        issue = items + "/TASK-1"
+        evidence = "tools/tests/test_example.py"
+        self.assertEqual(self.call(issue + "/links", {"url": evidence})[0], 200)
+        self.assertEqual(self.call(issue, {"status": "tested"}, "PATCH")[0], 200)
+        status, candidates = self.call(items + "?status=tested")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in candidates], ["TASK-1"])
+        self.assertEqual(candidates[0]["links"][0]["url"], evidence)
+        self.assertEqual(self.call(items + "?status=bogus")[0], 400)
+        self.assertEqual(self.call(issue, {"status": "verified"}, "PATCH")[0], 400)
+        self.assertEqual(self.call(issue)[1]["status"], "tested")
+
+        def cli(*args):
+            return subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[1] / "board.py"), "--url", project_url, *args],
+                env={**os.environ, "BOARD_AUTHOR": "packaged_checks", "BOARD_TOKEN": "", "BOARD_TOKEN_FILE": ""},
+                cwd=self.folder, capture_output=True, text=True, timeout=10,
+            )
+
+        listed = cli("list", "--status", "tested", "--json")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual([item["id"] for item in json.loads(listed.stdout)], ["TASK-1"])
+        shown = cli("show", "TASK-1", "--json")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertEqual(json.loads(shown.stdout)["links"][0]["url"], evidence)
+        note = "Passed on package SHA-256 " + "a" * 64
+        noted = cli("note", "TASK-1", note, "--by", "packaged_checks")
+        self.assertEqual(noted.returncode, 0, noted.stderr)
+        verified = cli("set", "TASK-1", "--status", "verified")
+        self.assertEqual(verified.returncode, 0, verified.stderr)
+        self.assertEqual(self.call(items + "?status=tested"), (200, []))
+        detail = self.call(items + "?status=verified")[1][0]
+        self.assertEqual((detail["notes"][-1]["by"], detail["notes"][-1]["text"]), ("packaged_checks", note))
+        self.assertEqual(self.call("/api/items/TASK-1")[1]["status"], "new")
 
     def test_same_issue_id_isolated_projects_and_restart(self):
         for slug,title in (("demiurges","First Demiurges issue"),("cursed-lands","First campaign issue")):

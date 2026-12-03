@@ -13,7 +13,7 @@ from .boardlib import Board, BoardError, STATUSES, LEGACY_STATUSES, QUESTION_STA
 from .import_board import import_board
 from .server import serve
 from .staging import stage
-from .client import team_args, run_team
+from .client import RemoteBoard, team_args, run_team
 
 def row_text(item: dict) -> str:
     priority = f"P{item['priority']}" if item["priority"] else "--"
@@ -53,6 +53,7 @@ def main(argv=None, board: Board | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="board.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project containing the task data")
+    parser.add_argument("--url", dest="server_url", help="project server URL for list, show, note and set")
     sub = parser.add_subparsers(dest="command", required=True)
 
     cmd = sub.add_parser("serve", help="open the web board on this machine")
@@ -170,15 +171,19 @@ def main(argv=None, board: Board | None = None) -> int:
     staging.add_argument("destination", type=Path)
     team_args(sub)
     args = parser.parse_args(argv)
-    board = board or Board(root=args.project)
     try:
+        if args.server_url:
+            if args.command not in ("list", "show", "note", "set"):
+                raise BoardError("--url supports list, show, note and set")
+            return run(RemoteBoard(args.server_url), args)
+        board = board or Board(root=args.project)
         return run(board, args)
     except (BoardError, OSError) as error:
         print(f"board: {error}", file=sys.stderr)
         return 1
 
 
-def run(board: Board, args) -> int:
+def run(board: Board | RemoteBoard, args) -> int:
     if args.command == "import":
         print(json.dumps(import_board(board, args.source, dry_run=args.dry_run, replace=args.replace), indent=2))
         return 0
@@ -227,7 +232,9 @@ def run(board: Board, args) -> int:
                 print(row_text(item))
             print(f"{min(len(found), args.limit)} of {len(found)} entries")
     elif args.command == "show":
-        item = {**board.item(args.id), "similar": board.similar(args.id)}
+        item = board.item(args.id)
+        if not args.server_url:
+            item = {**item, "similar": board.similar(args.id)}
         if args.json:
             print(json.dumps(item, ensure_ascii=False, indent=1))
         else:

@@ -71,6 +71,8 @@ The Angular workspace includes board and list views, search, filters, manual iss
 
 The original CLI commands are available under `python board.py --project PATH`, including `sync`, `list`, `show`, `set`, `note`, `link`, `image`, `similar`, `bundle`, `ask` and `question`. Use `--help` on a command for its options.
 
+Scripts can list issues with test links, record evidence, and update status through the [script REST API](docs/agents.md#script-rest-api). The `list`, `show`, `note` and `set` commands also accept a project server URL via the global `--url` option.
+
 ## Development
 
 Angular feature areas live in `src/app/tasks`, `src/app/team` and `src/app/records`. Templates, styles and TypeScript are separate. Python modules in `issue_lab` implement the board, HTTP transport, team messaging, CLI and staging. Use `npm run watch` alongside a running Python host for incremental frontend builds, then reload the page.
