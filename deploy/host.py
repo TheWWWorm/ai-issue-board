@@ -8,7 +8,7 @@ Layout under the host home (default ~/AIBoard):
   current -> releases/<commit>   what the service runs
   data/hub/             startup project      data/workspace/  shared workspace, chat, commands
   token                 shared access token for other machines (mode 600)
-  backups/              data snapshot taken before every switch
+  backups/              daily and pre-switch data snapshots
   logs/                 service and updater logs
   state.json            current, previous and rejected commits
   bin/host.py           the copy of this script that launchd runs
@@ -32,6 +32,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -123,28 +124,61 @@ class Host:
 
     def backup(self, label: str) -> Path:
         """Consistent copy of all host data: SQLite through its backup API, other files as they are."""
-        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         destination = self.backups / f"{stamp}-{label[:12]}"
-        destination.mkdir(parents=True, exist_ok=True)
-        roots = [(self.data, destination)]
-        for index, project in enumerate(self.config().get("projects", [])):
-            folder = Path(project) / ".issue-board"
-            if folder.is_dir():
-                roots.append((folder, destination / "projects" / f"{index}-{Path(project).name}"))
-        files = [(source, target / source.relative_to(root)) for root, target in roots for source in root.rglob("*")]
-        for source, copy in files:
-            if not source.is_file() or re.search(r"\.sqlite3-(wal|shm|journal)$", source.name):
-                continue
-            copy.parent.mkdir(parents=True, exist_ok=True)
-            if source.suffix == ".sqlite3":
-                with contextlib.closing(sqlite3.connect(source)) as src, contextlib.closing(sqlite3.connect(copy)) as dst:
-                    src.backup(dst)
-            else:
-                shutil.copy2(source, copy)
-        snapshots = sorted(p for p in self.backups.iterdir() if p.is_dir())
+        self.backups.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=self.backups, prefix=".partial-") as temp:
+            staged = Path(temp)
+            self.copy_data(self.data, staged)
+            roots = {Path(project).expanduser().resolve() for project in self.config().get("projects", [])}
+            registry = staged / "workspace" / "workspace.sqlite3"
+            if registry.is_file():
+                with contextlib.closing(sqlite3.connect(registry)) as db:
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE name='projects'").fetchone():
+                        roots.update(Path(row[0]).resolve() for row in db.execute("SELECT root FROM projects"))
+            project_paths = {}
+            for index, project in enumerate(sorted(roots)):
+                if project.is_relative_to(self.data):
+                    continue
+                folder = project / ".issue-board"
+                legacy = project / "tools" / "issue_board"
+                if (legacy / "sources.json").is_file() and not (folder / "sources.json").is_file():
+                    folder = legacy
+                if folder.is_dir():
+                    name = f"{index}-{project.name}"
+                    self.copy_data(folder, staged / "projects" / name)
+                    project_paths[name] = str(folder)
+            if project_paths:
+                (staged / "projects").mkdir(exist_ok=True)
+                self.save(staged / "projects" / "paths.json", project_paths)
+            staged.rename(destination)
+        snapshots = self.snapshots()
         for old in snapshots[:-20]:
             shutil.rmtree(old, ignore_errors=True)
         return destination
+
+    @staticmethod
+    def copy_data(root: Path, target: Path) -> None:
+        for source in root.rglob("*"):
+            if (not source.is_file()
+                    or re.search(r"(?:\.sqlite3-(wal|shm|journal)|\.[0-9a-f]{32}\.tmp)$", source.name)):
+                continue
+            copy = target / source.relative_to(root)
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            if source.suffix == ".sqlite3":
+                with contextlib.closing(sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)) as src, \
+                     contextlib.closing(sqlite3.connect(copy)) as dst:
+                    src.backup(dst)
+            else:
+                shutil.copy2(source, copy)
+
+    def snapshots(self) -> list[Path]:
+        return sorted(path for path in self.backups.glob("[0-9]*") if path.is_dir())
+
+    def backup_if_due(self) -> None:
+        snapshots = self.snapshots()
+        if not snapshots or time.time() - snapshots[-1].stat().st_mtime >= 24 * 60 * 60:
+            log(f"saved scheduled backup to {self.backup('daily')}")
 
     def point(self, commit: str) -> None:
         link = self.home / "current.tmp"
@@ -260,6 +294,8 @@ class Host:
     def update(self, ref: str | None = None, force: bool = False) -> int:
         with self.locked():
             cfg = self.config()
+            if self.running():
+                self.backup_if_due()
             self.git("fetch", "--prune", "origin", f"+refs/heads/{cfg['branch']}:refs/remotes/origin/{cfg['branch']}")
             commit = self.git("rev-parse", "--verify", (ref or f"origin/{cfg['branch']}") + "^{commit}")
             running, state = self.running(), self.state()
@@ -639,6 +675,7 @@ def main(argv=None) -> int:
     upd = sub.add_parser("update", help="deploy the newest tested commit from GitHub")
     upd.add_argument("--ref", help="deploy this commit or ref instead of the branch head")
     upd.add_argument("--force", action="store_true", help="retry a rejected commit or allow a non-forward move")
+    sub.add_parser("backup", help="take a host data snapshot now")
     sub.add_parser("rollback", help="return to the previous release")
     sub.add_parser("status")
     sub.add_parser("run", help="start the board server with the configured settings (used by launchd)")
@@ -655,6 +692,10 @@ def main(argv=None) -> int:
             return install(host, args)
         if args.command == "update":
             return host.update(args.ref, args.force)
+        if args.command == "backup":
+            with host.locked():
+                print(host.backup("manual"))
+            return 0
         if args.command == "rollback":
             return host.rollback()
         if args.command == "run":
@@ -669,7 +710,7 @@ def main(argv=None) -> int:
         if args.command == "uninstall":
             return uninstall(host, args)
         return host.status()
-    except RuntimeError as error:
+    except (RuntimeError, OSError, sqlite3.Error) as error:
         log(str(error))
         return 1
 

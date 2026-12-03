@@ -71,7 +71,7 @@ The Angular workspace includes board and list views, search, filters, manual iss
 
 The original CLI commands are available under `python board.py --project PATH`, including `sync`, `list`, `show`, `set`, `note`, `link`, `image`, `similar`, `bundle`, `ask` and `question`. Use `--help` on a command for its options.
 
-Scripts can list issues with test links, record evidence, and update status through the [script REST API](docs/agents.md#script-rest-api). The `list`, `show`, `note` and `set` commands also accept a project server URL via the global `--url` option.
+Scripts can list issues with test links, record evidence, and update status through the [script REST API](docs/agents.md#script-rest-api). The `list`, `show`, `note` and `set` commands also accept a project server URL via the global `--url` option. Use [export](docs/projects.md#keep-a-versioned-copy-of-a-hosted-board) to write a hosted board into a checkout.
 
 ## Development
 

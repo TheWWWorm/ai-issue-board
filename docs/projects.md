@@ -22,6 +22,30 @@ New projects keep their board in `.issue-board/` under the project root. The app
 
 Keep project data in the project or its private backups. Keep a single live SQLite database on the authoritative host's local filesystem. Stop the project server and local writers before taking a full filesystem backup, or use SQLite's online backup API for the message database. Back up the source configuration, task JSON, referenced records, allocation counter and attachments with it.
 
+## Keep a versioned copy of a hosted board
+
+Run the export from a script before staging a commit, or run the same command on a schedule.
+Use the project's scoped URL and the usual `BOARD_TOKEN_FILE` or `BOARD_TOKEN` credentials.
+
+```sh
+python board.py --project /path/to/checkout --url http://board-host.local:8793/p/my-project export --activity
+```
+
+The command updates `board.json` in the checkout's board directory (`.issue-board/`, or the existing
+`tools/issue_board/` layout). It copies `images/` and `files/`, preserves checkout-only attachments, and
+reports a conflict if an attachment at the same path has different bytes. The hosted board replaces local
+board edits on export. Review and stage the exported files with the related code changes.
+
+Use `--activity` to write `activity.json` alongside the board. It contains the full project activity feed,
+including project chat text. Review it before adding it to a repository. Without that flag, the command
+leaves any existing activity file alone.
+
+To return to a local board, use the exported `board.json` and sibling attachments in a checkout with the
+project's source configuration and referenced records, or pass that file to the `import` command below.
+The activity JSON is a readable history. The [host backup](hosting.md) preserves the databases for recovery.
+
+## Configure project sources
+
 A minimal source configuration looks like this.
 
 ```json

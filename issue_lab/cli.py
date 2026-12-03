@@ -10,10 +10,11 @@ import sys
 from pathlib import Path
 
 from .boardlib import Board, BoardError, STATUSES, LEGACY_STATUSES, QUESTION_STATES, ADDRESSED, TYPES
+from .export_board import write_checkout
 from .import_board import import_board
 from .server import serve
 from .staging import stage
-from .client import RemoteBoard, team_args, run_team
+from .client import RemoteBoard, request_json, team_args, run_team
 
 def row_text(item: dict) -> str:
     priority = f"P{item['priority']}" if item["priority"] else "--"
@@ -53,7 +54,7 @@ def main(argv=None, board: Board | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="board.py", description=__doc__.split("\n\n")[0])
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project containing the task data")
-    parser.add_argument("--url", dest="server_url", help="project server URL for list, show, note and set")
+    parser.add_argument("--url", dest="server_url", help="project server URL for list, show, note, set and export")
     sub = parser.add_subparsers(dest="command", required=True)
 
     cmd = sub.add_parser("serve", help="open the web board on this machine")
@@ -170,16 +171,26 @@ def main(argv=None, board: Board | None = None) -> int:
     init.add_argument("--prefix", default="TASK")
     staging = sub.add_parser("stage", help="copy board data into an independent rehearsal project")
     staging.add_argument("destination", type=Path)
+    export = sub.add_parser("export", help="copy the server board and attachments into --project")
+    export.add_argument("--activity", action="store_true", help="also write the full project activity feed")
     team_args(sub)
     args = parser.parse_args(argv)
     try:
+        if args.command == "export":
+            if not args.server_url:
+                raise BoardError("Export requires --url for the source project server")
+            remote = RemoteBoard(args.server_url)
+            path = "/api/export?activity=true" if args.activity else "/api/export"
+            exported = request_json(remote, "GET", path)
+            print(json.dumps(write_checkout(board or Board(root=args.project), exported, activity=args.activity), indent=2))
+            return 0
         if args.server_url:
             if args.command not in ("list", "show", "note", "set"):
-                raise BoardError("--url supports list, show, note and set")
+                raise BoardError("--url supports list, show, note, set and export")
             return run(RemoteBoard(args.server_url), args)
         board = board or Board(root=args.project)
         return run(board, args)
-    except (BoardError, OSError) as error:
+    except (BoardError, OSError, ValueError) as error:
         print(f"board: {error}", file=sys.stderr)
         return 1
 

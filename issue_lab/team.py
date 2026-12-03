@@ -51,7 +51,7 @@ class Team:
             recent = [self.message(row) for row in db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT 100")]
         return {"workers": workers, "messages": recent[::-1]}
 
-    def activity(self):
+    def activity(self, *, full=False):
         overlay = self.board.overlay()
         events = list(overlay.get("activity", []))
         for key, fields in overlay["items"].items():
@@ -63,9 +63,15 @@ class Team:
             events.append({"at": q["asked_at"], "actor": q["asked_by"], "text": q["id"] + " · " + q["title"], "item": ""})
             for reply in q["replies"]:
                 events.append({"at": reply["at"], "actor": reply["by"], "text": q["id"] + " · " + reply["text"], "item": ""})
-        for m in self.snapshot()["messages"]:
+        if full:
+            with self.connection() as db:
+                messages = list(db.execute("SELECT at, author, text, item FROM messages ORDER BY id"))
+        else:
+            messages = self.snapshot()["messages"]
+        for m in messages:
             events.append({"at": m["at"], "actor": m["author"], "text": m["text"], "item": m["item"]})
-        return sorted(reversed(events), key=lambda e: e["at"], reverse=True)[:200]
+        ordered = sorted(reversed(events), key=lambda e: e["at"], reverse=True)
+        return ordered if full else ordered[:200]
 
     def register(self, author, kind):
         if kind not in ("human", "agent"):

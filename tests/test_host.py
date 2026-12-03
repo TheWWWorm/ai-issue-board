@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -70,6 +71,32 @@ class SafeUpdates(unittest.TestCase):
         self.assertTrue(any((b / "workspace" / "note.txt").exists() for b in self.host.backups.iterdir()))
         self.assertEqual(self.host.update(), 0)
         self.assertEqual(self.prepared, [self.first, second])
+
+    def test_scheduled_backup_runs_without_a_release_and_includes_registered_projects(self):
+        self.assertEqual(self.host.update(), 0)
+        first = self.host.snapshots()[0]
+        self.assertEqual(self.host.update(), 0)
+        self.assertEqual(self.host.snapshots(), [first])
+        os.utime(first, (0, 0))
+
+        project = self.origin / ".issue-board"
+        project.mkdir()
+        (project / "board.json").write_text('{"schema": 1}')
+        workspace = self.host.data / "workspace"
+        workspace.mkdir(parents=True)
+        with sqlite3.connect(workspace / "workspace.sqlite3") as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("CREATE TABLE projects (root TEXT)")
+            db.execute("INSERT INTO projects VALUES (?)", (str(self.origin),))
+            db.commit()
+            self.assertEqual(self.host.update(), 0)
+        daily = self.host.snapshots()[-1]
+        self.assertTrue(daily.name.endswith("-daily"))
+        self.assertEqual((daily / "projects" / "0-origin" / "board.json").read_text(), '{"schema": 1}')
+        self.assertEqual(json.loads((daily / "projects" / "paths.json").read_text()), {"0-origin": str(project.resolve())})
+        with sqlite3.connect(daily / "workspace" / "workspace.sqlite3") as db:
+            self.assertEqual(db.execute("SELECT root FROM projects").fetchone()[0], str(self.origin))
+        self.assertEqual(self.prepared, [self.first])
 
     def test_rewritten_history_is_refused(self):
         self.host.update()

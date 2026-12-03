@@ -20,8 +20,16 @@ This creates `~/AIBoard` (change it with `--home` or `AIBOARD_HOME`):
 | `data/hub/` | Startup project (prefix `HUB`) |
 | `data/workspace/` | Workspace database: chat, worker directory, commands, created projects |
 | `token` | Shared access token for other machines (readable by you only) |
-| `backups/` | Data snapshot taken before every switch (last 20 kept) |
+| `backups/` | Daily and pre-switch data snapshots (last 20 kept) |
 | `logs/host.log`, `logs/update.log` | Service and updater output |
+
+The scheduled updater checks for a backup before fetching releases and takes one when the newest snapshot
+is at least 24 hours old, even if the running release is current. To take one immediately, run
+`python3 ~/AIBoard/bin/host.py backup`. Snapshots include the host data directory, workspace registry,
+and board data for registered external projects. SQLite databases are copied using SQLite's online backup API.
+For recovery, stop the host and restore the data to its original locations. `projects/paths.json` in the snapshot
+maps each external board directory to its original path. Keep a copy of the snapshots off the host if you need to
+recover from loss of the host disk.
 
 Three launch agents are installed in `~/Library/LaunchAgents`:
 

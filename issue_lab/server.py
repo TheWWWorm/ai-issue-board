@@ -15,6 +15,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .export_board import snapshot as export_snapshot
 from .access import Access
 from .boardlib import MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES, is_text_attachment
 from .boardlib import STATUSES, canon_status
@@ -361,6 +362,11 @@ class Handler(BaseHTTPRequestHandler):
             snapshot = board.snapshot()
             snapshot["meta"]["project"] = next(p["name"] for p in self.workspace.projects() if p["slug"] == key)
             return snapshot
+        if method == "GET" and rest == ["export"]:
+            try:
+                return export_snapshot(board, self.team, activity=query.get("activity") == ["true"])
+            except OSError as error:
+                raise BoardError("Could not read the project snapshot") from error
         if method == "GET" and rest == ["activity"]:
             return self.team.activity()
         if method == "GET" and rest == ["rev"]:

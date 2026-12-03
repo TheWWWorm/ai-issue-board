@@ -78,6 +78,50 @@ class WorkspaceHost(unittest.TestCase):
         self.assertEqual((detail["notes"][-1]["by"], detail["notes"][-1]["text"]), ("packaged_checks", note))
         self.assertEqual(self.call("/api/items/TASK-1")[1]["status"], "new")
 
+    def test_export_copies_scoped_board_attachments_and_full_activity(self):
+        from base64 import b64encode
+        from issue_lab.team import Team
+
+        png = b"\x89PNG\r\n\x1a\nboard-export"
+        source = Board(self.folder / "projects" / "demiurges")
+        project = "/p/demiurges/api"
+        image = self.call(project + "/images", {"data": b64encode(png).decode()})[1]["file"]
+        self.call(project + "/items/TASK-1/notes", {"text": "Release evidence", "images": [image]})
+        attachment = source.store_attachment("evidence.txt", b64encode(b"proof").decode())
+        with Team(source).connection() as db:
+            db.executemany("INSERT INTO messages(author, recipient, item, text, at) VALUES(?,?,?,?,?)",
+                           [("tester", "", "TASK-1", f"message {i}", "2020-01-01") for i in range(220)])
+
+        checkout = Board(self.folder / "checkout")
+        command = [sys.executable, str(Path(__file__).resolve().parents[1] / "board.py"),
+                   "--project", str(checkout.root), "--url", self.url + "/p/demiurges", "export", "--activity"]
+
+        def export():
+            return subprocess.run(command, env={**os.environ, "BOARD_TOKEN": "", "BOARD_TOKEN_FILE": ""},
+                                  capture_output=True, text=True, timeout=10)
+
+        result = export()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(checkout.overlay(), source.overlay())
+        self.assertEqual(checkout.item("TASK-1")["title"], "First Demiurges issue")
+        self.assertEqual((checkout.images_dir / image).read_bytes(), png)
+        file = checkout.data.parent / attachment
+        self.assertEqual(file.read_bytes(), b"proof")
+        history = json.loads(checkout.data.with_name("activity.json").read_text(encoding="utf-8"))
+        self.assertEqual(len([event for event in history if event["actor"] == "tester"]), 220)
+        self.assertIn("Release evidence", {event["text"] for event in history})
+        repeated = export()
+        self.assertEqual(repeated.returncode, 0, repeated.stderr)
+        self.assertFalse(json.loads(repeated.stdout)["board_changed"])
+
+        file.write_bytes(b"checkout version")
+        source.add_manual("Later issue")
+        failed = export()
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("Attachment conflicts", failed.stderr)
+        self.assertEqual(len(checkout.overlay()["manual"]), 1)
+        self.assertEqual(file.read_bytes(), b"checkout version")
+
     def test_same_issue_id_isolated_projects_and_restart(self):
         for slug,title in (("demiurges","First Demiurges issue"),("cursed-lands","First campaign issue")):
             self.assertEqual(self.call(f"/p/{slug}/api/items/TASK-1")[1]["title"],title)
