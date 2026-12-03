@@ -82,7 +82,10 @@ If `aiboard` already exists, remove it first (`claude mcp remove aiboard --scope
 ## 3. Check the connection
 
 Run `claude mcp list` or `codex mcp list`; `aiboard` should be listed (Claude Code shows "Connected").
-If {url} does not answer{f' but {backup} does, use {backup} in step 2 instead' if backup else ''}.
+If {url} stops responding{f', try {backup} from the same LAN. If it works, use it in step 2 and reconnect' if backup else ', check that the host is awake and the board service is running'}.
+If the board is unreachable, keep a private local journal of pending notes, questions and status
+changes with their project slug, issue ID and last known status and claim. On reconnect, check
+the current issue before submitting each entry and report conflicting changes to the owner.
 
 ## 4. Remember how to work with the board
 

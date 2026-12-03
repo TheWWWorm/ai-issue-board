@@ -618,3 +618,57 @@ class SetupPages(Host):
         self.assertEqual(code, 200)
         self.assertNotIn(TOKEN, page.decode())
         self.assertIn("/connect", self.call("/login", headers={"Host": "board-host.lan:1"})[1].decode())
+
+
+class MCPRelay(Host):
+    def relay_call(self, primary, backup=None):
+        import os
+        import subprocess
+
+        worker = "/mcp?worker=relay-agent"
+        args = [sys.executable, "-m", "issue_lab.mcp_relay", primary + worker]
+        if backup:
+            args += ["--backup", backup + worker]
+        call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "add_note", "arguments": {
+                    "project": "hub", "id": "TASK-1", "text": "From the relay"}}}
+        run = subprocess.run(args, input=json.dumps(call) + "\n", text=True, capture_output=True,
+                             env={**os.environ, "BOARD_TOKEN": "", "BOARD_TOKEN_FILE": ""},
+                             timeout=20, check=True)
+        return json.loads(run.stdout)["result"]
+
+    def test_unreachable_host_and_successful_backup(self):
+        import socket
+
+        with socket.socket() as offline:
+            offline.bind(("127.0.0.1", 0))
+            primary = f"http://127.0.0.1:{offline.getsockname()[1]}"
+            failure = self.relay_call(primary)
+            self.assertTrue(failure["isError"])
+            self.assertIn(primary, failure["content"][0]["text"])
+            self.assertNotIn("relay-agent", failure["content"][0]["text"])
+            success = self.relay_call(primary, self.url)
+        self.assertEqual(success["structuredContent"]["id"], "TASK-1")
+        self.assertEqual([note["text"] for note in self.board.item("TASK-1")["notes"]], ["From the relay"])
+
+    def test_http_failure_does_not_send_a_second_write(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Unavailable(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.send_response(503)
+                self.end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Unavailable) as server:
+            server.timeout = 5
+            thread = threading.Thread(target=server.handle_request, daemon=True)
+            thread.start()
+            primary = f"http://127.0.0.1:{server.server_port}"
+            failure = self.relay_call(primary, self.url)
+            thread.join(5)
+        self.assertTrue(failure["isError"])
+        self.assertIn(primary, failure["content"][0]["text"])
+        self.assertEqual(self.board.item("TASK-1")["notes"], [])

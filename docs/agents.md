@@ -96,6 +96,39 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `release_stale_claim`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
+### Host unreachable
+
+Save both addresses from `/connect` while the host is up. If the numeric address stops
+responding, try the same port at the Mac's `.local` address from the same LAN. If it
+works, use that address in the MCP configuration, keeping the worker query and bearer
+token settings, then reconnect the MCP client. The alternate name still needs the Mac
+awake and the board service running.
+
+For a Python checkout, the optional stdio relay names the attempted hosts in MCP
+errors and tries the alternate address automatically if it cannot establish a connection.
+Configure your MCP client to launch the following command with the AI Issue Board
+checkout as its working directory. Set `BOARD_TOKEN` or `BOARD_TOKEN_FILE` in the client's environment
+if the board requires authentication. Omit the worker query for a private workspace.
+
+```sh
+python -m issue_lab.mcp_relay 'http://192.168.0.133:8793/mcp?worker=laptop-codex' --backup 'http://Deniss-Mac-mini.local:8793/mcp?worker=laptop-codex'
+```
+
+When connecting directly over HTTP, connection diagnostics come from the MCP client.
+
+If both addresses are unreachable, keep a local journal in the owning checkout
+or another private file. Record the workspace, project slug, issue ID, worker,
+time, note or question text, and intended status with the last known status and
+claim. Treat claims and questions as pending until the host acknowledges them.
+An existing local board or a prior export can provide context.
+
+After reconnecting, read the current issue and its notes before submitting each
+journal entry in order. If a previous write lost its response, check whether it
+already took effect. If the status or claim has changed, keep the intended
+change pending and report the current and intended values to the owner for
+reconciliation. Otherwise add the note or update the status with the usual MCP
+tools. Mark entries submitted only after confirming them on the shared board.
+
 ### Similar issues and bundles
 
 Before creating an issue, call `similar_issues` with the project and proposed `title`. For an existing issue, pass its `id` to search by its title and exclude it from the results. Candidates include a similarity score and bundle membership. `create_issue` also returns candidates in `similar`.

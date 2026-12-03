@@ -148,6 +148,8 @@ Open **Connect a machine** in the board's sidebar, or `/connect` on the host. It
 
 Prefer the numeric address, such as `http://192.168.0.133:8793`. Windows can take several seconds to resolve `.local` names, and browsers may show a DNS error at first. Reserve the Mac's address in the router's DHCP settings so the numeric address stays the same.
 
+For the MCP relay and how to record work during a full outage, see [Host unreachable](agents.md#host-unreachable).
+
 With a trusted network, leave out the token parts below.
 
 **People** open `http://Deniss-Mac-mini.local:8793/` in a browser and enter the token once. The browser keeps a cookie for a year. Nothing needs to be installed.
