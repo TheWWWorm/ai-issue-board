@@ -9,12 +9,15 @@ from __future__ import annotations
 import json
 from urllib.parse import quote
 
-from .boardlib import QUESTION_STATES, STATUSES, TYPES, BoardError
+from .boardlib import ADDRESSED, QUESTION_STATES, STATUSES, TYPES, BoardError
 from .team import handle
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
 - projects: list boards; issues are addressed by project slug and issue ID.
+- Run similar_issues by title before creating an issue, or by ID for an existing report.
+  Put repeat reports in the existing bundle. If two entries describe the same problem
+  and have no bundle, use create_bundle and assign both with update_issue.
 - Use ask_question for owner decisions and list_questions with state=answered to read replies.
   Use reply_question to ask a follow-up and note_question to record progress.
 - Commands are how agents ask each other for work: send_command, then the target uses
@@ -31,6 +34,7 @@ S = {"type": "string"}
 I = {"type": "integer"}
 PROJECT = {"type": "string", "description": "project slug from the projects tool"}
 ISSUE = {"type": "string", "description": "issue ID such as HUB-3"}
+BUNDLE = {"type": "string", "description": "bundle ID from list_bundles"}
 QUESTION = {"type": "string", "description": "question ID such as Q-3"}
 QUESTION_ID = {"project": PROJECT, "id": QUESTION}
 QUESTION_ITEMS = {"type": "array", "items": S, "description": "Issue IDs. Each string may also be a comma-separated list."}
@@ -75,19 +79,37 @@ UPDATE_SCHEMA = schema(["project"], project=PROJECT, id=ISSUE,
                        ids={"type": "array", "items": ISSUE, "minItems": 1}, **UPDATE_FIELDS)
 UPDATE_SCHEMA["oneOf"] = [{"required": ["id"]}, {"required": ["ids"]}]
 
+SIMILAR_SCHEMA = schema(["project"], project=PROJECT, id=ISSUE, title=S)
+SIMILAR_SCHEMA["oneOf"] = [{"required": ["id"]}, {"required": ["title"]}]
+BUNDLE_TOOLS = [
+    ("list_bundles", "List bundles with their addressed and total issue counts.", schema(["project"], project=PROJECT)),
+    ("create_bundle", "Create a bundle for issues about the same problem.",
+     schema(["project", "title"], project=PROJECT, title=S, description=S, id=S)),
+    ("edit_bundle", "Edit a bundle's title or description.",
+     schema(["project", "id"], project=PROJECT, id=BUNDLE, title=S, description=S)),
+    ("delete_bundle", "Delete a bundle and clear its issues' membership.",
+     schema(["project", "id"], project=PROJECT, id=BUNDLE)),
+]
+BUNDLE_TOOL_NAMES = {name for name, _, _ in BUNDLE_TOOLS}
+
 TOOLS = [
     ("projects", "List the projects on this host with their slugs and open question counts.", schema()),
     ("list_issues", "List issues of one project, most urgent first.",
      schema(["project"], project=PROJECT, status={"enum": list(STATUSES)}, search={"type": "string", "description": "words that must all appear"},
-            open_only={"type": "boolean"}, limit=I)),
+            bundle=BUNDLE, open_only={"type": "boolean"}, limit=I)),
     ("get_issue", "Full issue: body, notes, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("similar_issues", "Find likely duplicates by issue ID or proposed title. Returns scores and bundle membership.",
+     SIMILAR_SCHEMA),
+    *BUNDLE_TOOLS,
     ("upload_attachment", "Upload a file from base64 and return its reference and project URL. Pass the reference in attachments.",
      schema(["project", "name", "data"], project=PROJECT, name=S, data=S)),
     ("attach_issue_files", "Attach uploaded files to an existing issue.",
      schema(["project", "id", "attachments"], project=PROJECT, id=ISSUE, attachments=ATTACHMENTS)),
-    ("create_issue", "Open a new issue.", schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)},
-                                                  area=S, attachments=ATTACHMENTS, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
+    ("create_issue", "Open a new issue and return similar candidates.",
+     schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)}, bundle=BUNDLE,
+            area=S, attachments=ATTACHMENTS, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
     ("update_issue", "Edit one issue with id or apply the same edits to several with ids. "
+     "Set bundle to assign issues or null to remove them from their bundles. "
      "Title, body, type and area are editable on manual issues. Returns changed values or a refusal for each ID.",
      UPDATE_SCHEMA),
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
@@ -170,6 +192,14 @@ class Endpoint:
             return {"workers": ws.chat.snapshot()["workers"]}
         if name in QUESTION_TOOL_NAMES:
             return self.call_question(name, a, worker)
+        if name in BUNDLE_TOOL_NAMES:
+            return self.call_bundle(name, a, worker)
+        if name == "similar_issues":
+            board, _ = ws.resolve(a["project"])
+            query = {key: a[key] for key in ("id", "title") if key in a}
+            if len(query) != 1 or not all(isinstance(value, str) and value.strip() for value in query.values()):
+                raise BoardError("provide exactly one non-empty id or title")
+            return {"issues": similar_candidates(board, **query)}
         if name == "upload_attachment":
             board, _ = ws.resolve(a["project"])
             ref = board.store_attachment(a["name"], a["data"])
@@ -178,7 +208,8 @@ class Endpoint:
         if name in ("attach_issue_files", "list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
             board, team = ws.resolve(a.pop("project"))
             if name == "list_issues":
-                found = board.select(a.get("status"), text=a.get("search"), open_only=bool(a.get("open_only")))
+                found = board.select(a.get("status"), bundle=a.get("bundle"), text=a.get("search"),
+                                     open_only=bool(a.get("open_only")))
                 return {"issues": [board.light(i) for i in found[:int(a.get("limit") or 50)]], "total": len(found)}
             if name == "get_issue":
                 return board.item(a["id"])
@@ -186,8 +217,9 @@ class Endpoint:
             if name == "attach_issue_files":
                 return board.add_images(a["id"], a["attachments"], me)
             if name == "create_issue":
-                return board.light(board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
-                                                    priority=a.get("priority"), by=me, images=a.get("attachments")))
+                item = board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
+                                        priority=a.get("priority"), bundle=a.get("bundle"), by=me, images=a.get("attachments"))
+                return {**board.light(item), "similar": similar_candidates(board, title=item["title"], exclude=item["id"])}
             if name == "update_issue":
                 return update_issues(board, a, me)
             if name == "add_note":
@@ -220,6 +252,26 @@ class Endpoint:
             body.pop("text")
         return commands.transition(a["id"], body, action)
 
+    def call_bundle(self, name, a, worker):
+        board, _ = self.workspace.resolve(a["project"])
+        if name == "list_bundles":
+            counts = {}
+            for item in board.items().values():
+                total, addressed = counts.get(item["bundle"], (0, 0))
+                counts[item["bundle"]] = (total + 1, addressed + (item["status"] in ADDRESSED))
+            bundles = []
+            for bundle in board.overlay()["bundles"]:
+                total, addressed = counts.get(bundle["id"], (0, 0))
+                bundles.append({**bundle, "total": total, "addressed": addressed})
+            return {"bundles": bundles}
+        self.member(worker)
+        if name == "create_bundle":
+            return board.add_bundle(a["title"], a.get("description", ""), a.get("id", ""))
+        if name == "edit_bundle":
+            return board.set_bundle(a["id"], a.get("title"), a.get("description"))
+        board.delete_bundle(a["id"])
+        return {"id": a["id"], "deleted": True}
+
     def call_question(self, name, a, worker):
         board, _ = self.workspace.resolve(a["project"])
         if name == "list_questions":
@@ -246,6 +298,12 @@ class Endpoint:
         if name == "attach_question":
             return board.attach_question(ident, add=a["items"])
         return board.attach_question(ident, remove=a["items"])
+
+
+def similar_candidates(board, *, id=None, title=None, exclude=None):
+    matches = board.similar(id) if id is not None else board.similar_title(title, exclude=exclude)
+    items = board.items()
+    return [{**board.light(items[match["id"]]), **match} for match in matches if match["id"] in items]
 
 
 def update_issues(board, args, actor):

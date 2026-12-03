@@ -564,14 +564,14 @@ class Board:
         return items[ident]
 
     def similar(self, ident: str, limit: int = 8, floor: float = 0.34) -> list[dict]:
-        items = self.items()
-        if ident not in items:
-            raise BoardError(f"no entry {ident}")
-        mine = stems(items[ident]["title"])
+        return self.similar_title(self.item(ident)["title"], exclude=ident, limit=limit, floor=floor)
+
+    def similar_title(self, title: str, *, exclude=None, limit: int = 8, floor: float = 0.34) -> list[dict]:
+        mine = stems(title)
         scored = []
-        for other in items.values():
+        for other in self.items().values():
             theirs = stems(other["title"])
-            if other["id"] == ident or not mine or not theirs:
+            if other["id"] == exclude or not mine or not theirs:
                 continue
             score = len(mine & theirs) / len(mine | theirs)
             if score >= floor:

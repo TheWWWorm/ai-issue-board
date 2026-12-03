@@ -227,6 +227,7 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
         names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
         self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
+        self.assertTrue({"similar_issues", "list_bundles", "create_bundle", "edit_bundle", "delete_bundle"} <= names)
         self.assertTrue({"ask_question", "list_questions", "get_question", "reply_question", "note_question",
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
         self.assertEqual(self.call("/mcp")[0], 405)
@@ -290,6 +291,43 @@ class McpEndpoint(Host):
         saved = self.tool("get_issue", worker="mac-codex", project="hub", id="TASK-1")["structuredContent"]
         self.assertEqual((saved["title"], saved["status"]), ("Port the renderer", "new"))
         self.assertTrue(self.tool("update_issue", project="hub", id="TASK-1", ids=["TASK-1"])["isError"])
+
+    def test_similar_issues_and_bundle_lifecycle_through_mcp(self):
+        def call(tool_name, worker="win-codex", **args):
+            result = self.tool(tool_name, worker=worker, project="hub", **args)
+            self.assertFalse(result.get("isError"), result)
+            return result["structuredContent"]
+
+        title = "Port the renderer"
+        candidates = call("similar_issues", title=title)["issues"]
+        self.assertEqual([(i["id"], i["title"], i["score"]) for i in candidates], [("TASK-1", title, 1.0)])
+        self.assertEqual(call("similar_issues", id="TASK-1")["issues"], [])
+        for args in ({}, {"id": "TASK-1", "title": title}, {"title": " "}, {"id": "TASK-999"}):
+            self.assertTrue(self.tool("similar_issues", project="hub", **args)["isError"])
+
+        bundle = call("create_bundle", title="Renderer", description="Porting work")["id"]
+        edited = call("edit_bundle", id=bundle, description="Renderer port reports")
+        self.assertEqual(edited["description"], "Renderer port reports")
+        empty, = call("list_bundles", worker="mac-codex")["bundles"]
+        self.assertEqual((empty["addressed"], empty["total"]), (0, 0))
+
+        call("update_issue", id="TASK-1", bundle=bundle, status="fixed")
+        duplicate = call("create_issue", title=title, bundle=bundle)
+        self.assertEqual(duplicate["bundle"], bundle)
+        self.assertEqual([(i["id"], i["bundle"]) for i in duplicate["similar"]], [("TASK-1", bundle)])
+        self.assertEqual(call("similar_issues", id="TASK-1")["issues"][0]["id"], duplicate["id"])
+        listed, = call("list_bundles", worker="mac-codex")["bundles"]
+        self.assertEqual((listed["id"], listed["addressed"], listed["total"]), (bundle, 1, 2))
+        filtered = call("list_issues", bundle=bundle, status="fixed")
+        self.assertEqual([i["id"] for i in filtered["issues"]], ["TASK-1"])
+        self.assertEqual(filtered["total"], 1)
+
+        call("update_issue", id=duplicate["id"], bundle=None)
+        self.assertEqual(call("list_issues", bundle=bundle)["total"], 1)
+        call("delete_bundle", id=bundle)
+        self.assertEqual(call("list_bundles", worker="mac-codex")["bundles"], [])
+        self.assertIsNone(call("get_issue", id="TASK-1")["bundle"])
+        self.assertEqual(call("list_issues")["total"], 2)
 
     def test_upload_and_attach_files_through_mcp(self):
         def call(tool_name, **args):

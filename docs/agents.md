@@ -66,6 +66,14 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
+### Similar issues and bundles
+
+Before creating an issue, call `similar_issues` with the project and proposed `title`. For an existing issue, pass its `id` to search by its title and exclude it from the results. Candidates include a similarity score and bundle membership. `create_issue` also returns candidates in `similar`.
+
+Pass the existing `bundle` ID to `create_issue` when filing a repeat report. When two existing issues describe the same problem, use `create_bundle` with a title and optional description, then pass the bundle ID and both issue IDs to `update_issue`. Set `bundle` to null to remove membership.
+
+`list_bundles` returns the `addressed` and `total` issue counts for each bundle. Fixed, tested, verified and closed issues count as addressed. Pass `bundle` to `list_issues` to see its members. Use `edit_bundle` to change the title or description and `delete_bundle` to clear the bundle and its memberships.
+
 ### Questions for the owner
 
 Use `ask_question` with the project slug and a title. Add context, related issue IDs in `items`, suggested answers in `options`, and URLs or repository-relative file paths in `links`. The board also attaches issue IDs found in the title or context.
