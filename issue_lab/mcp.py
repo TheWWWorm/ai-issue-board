@@ -4,11 +4,13 @@ Clients connect to POST /mcp. Private workspaces bind the worker and project gra
 """
 from __future__ import annotations
 
+import base64
 import json
 import time
 from urllib.parse import quote
 
-from .boardlib import ADDRESSED, LEGACY_STATUSES, QUESTION_STATES, STATUSES, TYPES, BoardError
+from .boardlib import (ADDRESSED, IMAGE_TYPES, LEGACY_STATUSES, MAX_FILE, QUESTION_STATES,
+                       STATUSES, TYPES, BoardError, is_text_attachment)
 from .team import handle
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -106,7 +108,7 @@ TOOLS = [
     ("list_issues", "List issues of one project, most urgent first.",
      schema(["project"], project=PROJECT, status={"enum": list(STATUSES)}, search={"type": "string", "description": "words that must all appear"},
             bundle=BUNDLE, open_only={"type": "boolean"}, limit=I)),
-    ("get_issue", "Full issue: body, notes, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("get_issue", "Full issue with notes, attachment URLs, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("similar_issues", "Find likely duplicates by issue ID or proposed title. Returns scores and bundle membership.",
      SIMILAR_SCHEMA),
     *BUNDLE_TOOLS,
@@ -117,6 +119,9 @@ TOOLS = [
     ("upload_attachment", "Upload a picture or file and return its reference and project URL. Pass the file reference in attachments.",
      schema(["project", "name", "data"], project=PROJECT, name=S,
             data={"type": "string", "description": "Base64-encoded file contents."})),
+    ("fetch_attachment", "Read a stored picture or text file, or get an HTTP download URL for a binary file.",
+     schema(["project", "file"], project=PROJECT,
+            file={"type": "string", "description": "The attachment's file reference (ref for legacy issue files)."})),
     ("attach_issue_files", "Attach uploaded pictures or files to an existing issue.",
      schema(["project", "id", "attachments"], project=PROJECT, id=ISSUE, attachments=ATTACHMENTS)),
     ("create_issue", "Open a new issue and return similar candidates.",
@@ -153,8 +158,62 @@ for _name, _text, _schema in TOOLS:
 
 
 READ_PROJECT_TOOLS = {"list_issues", "get_issue", "similar_issues", "list_bundles",
-                      "list_questions", "get_question", "wait_for_answer"}
+                      "list_questions", "get_question", "wait_for_answer", "fetch_attachment"}
 TOOL_SCHEMAS = {name: spec for name, _, spec in TOOLS}
+
+
+def attachment(project, ref):
+    path = ref if ref.startswith("files/") else f"images/{ref}"
+    return {"file": ref, "url": f"/p/{quote(project, safe='')}/{quote(path)}"}
+
+
+def with_attachments(row, project):
+    refs = row.get("images", [])
+    return {**row, "attachments": [attachment(project, ref) for ref in refs]} if refs else row
+
+
+def question_view(question, project):
+    return {**with_attachments(question, project),
+            "replies": [with_attachments(reply, project) for reply in question["replies"]]}
+
+
+def issue_view(issue, project):
+    view = {**issue, "notes": [with_attachments(note, project) for note in issue["notes"]],
+            "images": [{**image, **attachment(project, image["file"])} for image in issue["images"]]}
+    if "files" in issue:
+        view["files"] = []
+        for file in issue["files"]:
+            ref = f"files/{file['file']}"
+            view["files"].append({**file, "ref": ref, "url": attachment(project, ref)["url"]})
+    return view
+
+
+def fetch_attachment(board, project, ref):
+    if not isinstance(ref, str):
+        raise BoardError("file reference must be a string")
+    metadata = attachment(project, ref)
+    if ref.startswith("files/"):
+        path = board.attachment_path(ref[6:])
+        if not is_text_attachment(path):
+            metadata["mimeType"] = "application/octet-stream"
+            return {"content": [{"type": "text", "text": f"Download from the board at {metadata['url']}"}],
+                    "structuredContent": metadata}
+        mime_type = "text/plain"
+    else:
+        path = board.image_path(ref)
+        if path.is_symlink() or board.images_dir.is_symlink():
+            raise BoardError(f"no stored image {ref}")
+        mime_type = IMAGE_TYPES[path.suffix[1:]]
+    try:
+        with path.open("rb") as stream:
+            data = stream.read(MAX_FILE + 1)
+    except OSError as problem:
+        raise BoardError("could not read stored attachment") from problem
+    if len(data) > MAX_FILE:
+        raise BoardError("attachment is too large to read inline")
+    block = ({"type": "text", "text": data.decode("utf-8-sig", errors="replace")} if mime_type == "text/plain"
+             else {"type": "image", "mimeType": mime_type, "data": base64.b64encode(data).decode("ascii")})
+    return {"content": [block], "structuredContent": {**metadata, "mimeType": mime_type}}
 
 
 class Endpoint:
@@ -206,6 +265,8 @@ class Endpoint:
                     worker = args.pop("worker", None) or default_worker
                     self.authorize(name, args)
                     value = self.call(name, args, self.principal.worker if self.principal else worker)
+                    if name == "fetch_attachment":
+                        return result(ident, value)
                     return result(ident, {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, indent=1)}],
                                           "structuredContent": value if isinstance(value, dict) else {"result": value}})
                 except (BoardError, LookupError, ValueError, TypeError) as problem:
@@ -234,7 +295,13 @@ class Endpoint:
         if name == "workers":
             return {"workers": ws.chat.snapshot()["workers"]}
         if name in QUESTION_TOOL_NAMES:
-            return self.call_question(name, a, worker)
+            value = self.call_question(name, a, worker)
+            project = a["project"]
+            if name == "list_questions":
+                return {"questions": [question_view(question, project) for question in value["questions"]]}
+            if name == "wait_for_answer":
+                return {"question": question_view(value["question"], project) if value["question"] else None}
+            return question_view(value, project)
         if name in BUNDLE_TOOL_NAMES:
             return self.call_bundle(name, a, worker)
         if name == "similar_issues":
@@ -243,20 +310,22 @@ class Endpoint:
             if len(query) != 1 or not all(isinstance(value, str) and value.strip() for value in query.values()):
                 raise BoardError("provide exactly one non-empty id or title")
             return {"issues": similar_candidates(board, **query)}
-        if name == "upload_attachment":
+        if name in ("upload_attachment", "fetch_attachment"):
             board, _ = ws.resolve(a["project"])
+            if name == "fetch_attachment":
+                return fetch_attachment(board, a["project"], a["file"])
             ref = board.store_attachment(a["name"], a["data"])
-            path = ref if ref.startswith("files/") else f"images/{ref}"
-            return {"file": ref, "url": f"/p/{quote(a['project'], safe='')}/{quote(path)}"}
+            return attachment(a["project"], ref)
         if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "list_issues", "get_issue",
                     "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
-            board, team = ws.resolve(a.pop("project"))
+            project = a.pop("project")
+            board, team = ws.resolve(project)
             if name == "list_issues":
                 found = board.select(a.get("status"), bundle=a.get("bundle"), text=a.get("search"),
                                      open_only=bool(a.get("open_only")))
                 return {"issues": [board.light(i) for i in found[:int(a.get("limit") or 50)]], "total": len(found)}
             if name == "get_issue":
-                return board.item(a["id"])
+                return issue_view(board.item(a["id"]), project)
             me = self.member(worker)
             if name in ("add_issue_link", "remove_issue_link"):
                 url, title = a["url"], a.get("title", "")

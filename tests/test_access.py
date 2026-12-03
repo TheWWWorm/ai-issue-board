@@ -113,6 +113,19 @@ class PrivateHost(unittest.TestCase):
         item = self.request("/p/side/api/items/TASK-1", worker="reader")[1]
         self.assertEqual(item["notes"][-1]["by"], "alice")
 
+    def test_attachment_fetch_requires_project_read_access(self):
+        uploaded = self.mcp("upload_attachment", {"project": "side", "name": "crash.log",
+                                                  "data": "Y3Jhc2g="}, worker="alice")[1]
+        attachment = uploaded["result"]["structuredContent"]
+        args = {"project": "side", "file": attachment["file"]}
+        self.assertEqual(self.mcp("fetch_attachment", args)[0], 401)
+        result = self.mcp("fetch_attachment", args, worker="reader")[1]["result"]
+        self.assertEqual(result["content"], [{"type": "text", "text": "crash"}])
+        denied = self.mcp("fetch_attachment", {**args, "project": "main"}, worker="reader")[1]["result"]
+        self.assertTrue(denied["isError"])
+        self.assertEqual(denied["content"][0]["text"], "Project access denied")
+        self.assertEqual(self.request(attachment["url"], worker="reader")[:2], (200, b"crash"))
+
     def test_rejects_mixed_access_modes(self):
         board = self.server.RequestHandlerClass.workspace.resolve("main")[0]
         with self.assertRaises(BoardError):

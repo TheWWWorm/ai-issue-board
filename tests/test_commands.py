@@ -227,7 +227,8 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
         names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
         self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
-        self.assertTrue({"add_issue_link", "remove_issue_link", "upload_attachment", "attach_issue_files"} <= names)
+        self.assertTrue({"add_issue_link", "remove_issue_link", "upload_attachment", "fetch_attachment",
+                         "attach_issue_files"} <= names)
         self.assertTrue({"similar_issues", "list_bundles", "create_bundle", "edit_bundle", "delete_bundle"} <= names)
         self.assertTrue({"ask_question", "list_questions", "get_question", "wait_for_answer", "reply_question", "note_question",
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
@@ -375,9 +376,9 @@ class McpEndpoint(Host):
             self.assertFalse(result.get("isError"), result)
             return result["structuredContent"]
 
-        log = b"fixture log"
-        uploaded = call("upload_attachment", name="editor.log", data=base64.b64encode(log).decode())
-        self.assertEqual(self.call(uploaded["url"]), (200, log))
+        log = "fixture crash log •"
+        uploaded = call("upload_attachment", name="crash #1.log", data=base64.b64encode(log.encode()).decode())
+        self.assertEqual(self.call(uploaded["url"]), (200, log.encode()))
         picture = b"\x89PNG\r\n\x1a\n" + b"fixture"
         uploaded_picture = call("upload_attachment", name="editor.png", data=base64.b64encode(picture).decode())
         self.assertEqual(self.call(uploaded_picture["url"]), (200, picture))
@@ -385,16 +386,45 @@ class McpEndpoint(Host):
         issue = call("create_issue", title="Crash", attachments=files)["id"]
         saved = call("get_issue", id=issue)
         self.assertEqual([attachment["file"] for attachment in saved["images"]], files)
+        self.assertEqual([attachment["url"] for attachment in saved["images"]],
+                         [uploaded["url"], uploaded_picture["url"]])
         attached = call("attach_issue_files", id="TASK-1", attachments=files)
         self.assertEqual([attachment["file"] for attachment in attached["images"]], files)
         call("add_note", id=issue, attachments=files)
         self.assertEqual(call("get_issue", id=issue)["notes"][0]["images"], files)
+        self.assertEqual(call("get_issue", id=issue)["notes"][0]["attachments"], [uploaded, uploaded_picture])
 
         question = call("ask_question", title="What caused the crash?", attachments=files)
         self.assertEqual(question["images"], files)
+        self.assertEqual(question["attachments"], [uploaded, uploaded_picture])
         reply = call("reply_question", id=question["id"], attachments=files)["replies"][-1]
         note = call("note_question", id=question["id"], attachments=files)["replies"][-1]
         self.assertEqual((reply["images"], note["images"], note["asks"]), (files, files, False))
+
+        def fetch(file):
+            return self.tool("fetch_attachment", worker="mac-claude", project="hub", file=file)
+
+        self.assertEqual(fetch(uploaded["file"])["content"], [{"type": "text", "text": log}])
+        self.assertEqual(fetch(uploaded_picture["file"])["content"], [
+            {"type": "image", "mimeType": "image/png", "data": base64.b64encode(picture).decode()},
+        ])
+        binary = b"\x00\xff"
+        download = call("upload_attachment", name="crash dump.bin", data=base64.b64encode(binary).decode())
+        self.assertEqual(fetch(download["file"])["structuredContent"],
+                         {**download, "mimeType": "application/octet-stream"})
+        self.assertEqual(self.call(download["url"]), (200, binary))
+        legacy = "archive/old log.txt"
+        path = self.board.files_dir / legacy
+        path.parent.mkdir()
+        path.write_text("legacy attachment", encoding="utf-8")
+        with self.board._edit() as overlay:
+            overlay["items"][issue]["files"] = [{"file": legacy}]
+        legacy_file, = call("get_issue", id=issue)["files"]
+        self.assertEqual(legacy_file["file"], legacy)
+        self.assertEqual(self.call(legacy_file["url"]), (200, b"legacy attachment"))
+        self.assertEqual(fetch(legacy_file["ref"])["content"], [{"type": "text", "text": "legacy attachment"}])
+        for invalid in ("files/../board.json", "files/missing.txt", "https://example.com/image.png"):
+            self.assertTrue(fetch(invalid)["isError"])
 
     def test_agents_can_wait_for_owner_answers_and_resume_from_reply_history(self):
         project = "hub"
@@ -454,8 +484,15 @@ class McpEndpoint(Host):
         code, answered = self.call(f"{api}/questions/{ident}/replies", {"text": "Use SVG", "images": [filename]})
         self.assertEqual(code, 200)
         received = question_tool("get_question", id=ident)
-        self.assertEqual(received, answered)
         reply, = received["replies"]
+        attachment = {"file": filename, "url": f"/p/{project}/images/{filename}"}
+        self.assertEqual(received, {**answered, "attachments": [attachment],
+                                   "replies": [{**answered["replies"][0], "attachments": [attachment]}]})
+        waited = question_tool("wait_for_answer", id=ident, timeout=0)
+        self.assertEqual(waited["question"], received)
+        fetched = self.tool("fetch_attachment", worker="mac-claude", project=project,
+                            file=reply["attachments"][0]["file"])
+        self.assertEqual(base64.b64decode(fetched["content"][0]["data"]), image)
         self.assertEqual((reply["role"], reply["text"], reply["images"]), ("owner", "Use SVG", [filename]))
         self.assertTrue(reply["at"])
         self.assertEqual(received["answered_at"], reply["at"])

@@ -16,7 +16,7 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .access import Access
-from .boardlib import ATTACHMENT_TEXT_SUFFIXES, MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
+from .boardlib import MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES, is_text_attachment
 from .boardlib import STATUSES, canon_status
 from .team import Conflict, handle
 from .workspace import Workspace
@@ -343,10 +343,9 @@ class Handler(BaseHTTPRequestHandler):
         if method == "GET" and len(parts) == 2 and parts[0] == "images":
             path = board.image_path(parts[1])
             return self.reply(200, path.read_bytes(), IMAGE_TYPES[path.suffix[1:]])
-        if method == "GET" and len(parts) == 2 and parts[0] == "files":
-            path = board.attachment_path(parts[1])
-            kind = mimetypes.guess_type(path.name)[0] or ""
-            if path.suffix.lower() in ATTACHMENT_TEXT_SUFFIXES or kind.startswith("text/"):
+        if method == "GET" and len(parts) >= 2 and parts[0] == "files":
+            path = board.attachment_path("/".join(parts[1:]))
+            if is_text_attachment(path):
                 return self.reply(200, path.read_bytes(), "text/plain; charset=utf-8")
             filename = urllib.parse.quote(re.sub(r"^[0-9a-f]{12,64}-", "", path.name), safe="")
             return self.reply(200, path.read_bytes(), "application/octet-stream",

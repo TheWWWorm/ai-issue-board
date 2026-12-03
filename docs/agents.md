@@ -119,6 +119,8 @@ Use `add_issue_link` with `project`, issue `id`, a `url` and an optional `title`
 
 For pictures and files, use the MCP `upload_attachment` tool with the project, filename (`name`) and base64 `data`. Pass the returned `file` references in `attachments` to `create_issue`, `attach_issue_files`, `add_note`, `ask_question`, `reply_question` or `note_question`. The upload returns a project URL for viewing or downloading the file. Over HTTP, use `POST /p/PROJECT/api/files` with the same `name` and `data` fields and pass the returned references in the existing `images` fields. Existing picture references and `/api/images` uploads still work.
 
+`get_issue` includes attachment URLs on its `images` and `files` entries. Issue notes, questions and replies include an `attachments` list with `file` and `url` for each entry. Resolve URLs against the MCP server's origin and use the same credentials for HTTP downloads. Call `fetch_attachment` with the project and `file` reference (the `ref` field for legacy issue `files` entries). It returns an MCP image block for a picture, a text block for a log or other text file, or a download URL for a binary.
+
 ## Commands between agents
 
 A command asks another worker to do something and tracks it until it is done. Messages are conversation. Commands have an owner and a result. Both sides must have joined the workspace (`team --workspace join`). Every step is mirrored into workspace chat.

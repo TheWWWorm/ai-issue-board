@@ -76,6 +76,11 @@ MAX_FILE = 25_000_000
 ATTACHMENT_TEXT_SUFFIXES = TEXT_SUFFIXES | {".log", ".runtime-xml", ".tsv", ".svg", ".sql", ".jsonl"}
 
 
+def is_text_attachment(path: Path) -> bool:
+    return (path.suffix.lower() in ATTACHMENT_TEXT_SUFFIXES
+            or (mimetypes.guess_type(path.name)[0] or "").startswith("text/"))
+
+
 def image_kind(data: bytes) -> str:
     if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
         return "webp"
