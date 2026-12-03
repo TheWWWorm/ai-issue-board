@@ -62,6 +62,7 @@ class Fixture(unittest.TestCase):
         git(seed, "add", "README.md")
         git(seed, "commit", "-q", "-m", "start")
         git(seed, "push", "-q", "origin", "main")
+        self.seed = seed
         self.board = Board(root / "project")
         server = make_server(self.board, 0, root / "workspace")
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -126,6 +127,20 @@ class MaintainerWorker(Fixture):
         command = git(self.clone, "config", "core.sshCommand")
         self.assertIn("IdentitiesOnly=yes", command)
         self.assertIn("StrictHostKeyChecking=yes", command)
+
+    def test_edits_left_by_an_interrupted_attempt_do_not_block_the_next(self):
+        self.board.add_manual("Do nothing yet", "", "feature")
+        self.maintain()
+        (self.clone / "README.md").write_text("half-finished edit\n")
+        # Meanwhile main changes the same file, so carrying the edit over to the new branch is impossible.
+        (self.seed / "README.md").write_text("hello from main\n")
+        git(self.seed, "commit", "-q", "-am", "Update README")
+        git(self.seed, "push", "-q", "origin", "main")
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        code, err = self.maintain("--publish", "main")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.board.item(ident)["status"], "fixed", self.board.item(ident)["notes"][-2]["text"])
+        self.assertEqual(git(self.origin, "show", "main:README.md"), "hello from main")
 
     def test_local_publish_keeps_commits_in_the_clone(self):
         self.board.add_manual("Greeting is wrong", "", "bug")

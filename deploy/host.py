@@ -187,13 +187,16 @@ class Host:
         link.symlink_to(self.releases / commit)
         os.replace(link, self.current)
 
-    def restart(self) -> None:
-        """Restart the host service, whether it runs as a login agent or a boot daemon."""
-        if self.run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{HOST_LABEL}", check=False, quiet=True).returncode == 0:
+    def restart(self, whole: bool = False) -> None:
+        """Restart the board server onto the new `current`. Its supervisor starts it again at once, and the
+        workers it runs keep going: they finish their task and move to the new release by themselves.
+        With whole=True (a new updater was adopted) the supervisor itself restarts, through launchd."""
+        if whole and self.run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{HOST_LABEL}",
+                              check=False, quiet=True).returncode == 0:
             return
-        # A boot daemon cannot be kickstarted without root: stop our own server process and let
-        # launchd's KeepAlive start it again from the new `current`.
-        pids = self.server_pids()
+        # A boot daemon cannot be kickstarted without root: stop our own processes and let the
+        # supervisor (or, for the supervisor, launchd's KeepAlive) start them again.
+        pids = self.server_pids(supervisor=whole)
         for pid in pids:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, 15)
@@ -212,8 +215,9 @@ class Host:
         except PermissionError:
             return True
 
-    def server_pids(self) -> list:
-        """Processes of this user listening on the board port whose command line is this host's board server."""
+    def server_pids(self, supervisor: bool = True) -> list:
+        """Processes of this user listening on the board port whose command line is this host's board server,
+        and with supervisor=True the `host.py run` process above it."""
         port = self.config()["port"]
         # -a: all conditions must hold (lsof ORs them otherwise and would list every process we own).
         listed = self.run("lsof", "-a", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-u", str(os.getuid()),
@@ -227,7 +231,7 @@ class Host:
         for pid in {int(p) for p in listed if p.isdigit()}:
             command = self.run("ps", "-o", "command=", "-p", str(pid), check=False, quiet=True).stdout
             serving = "board.py" in command and " serve " in command
-            supervising = "host.py" in command and command.rstrip().endswith(" run")
+            supervising = supervisor and "host.py" in command and command.rstrip().endswith(" run")
             if (serving or supervising) and str(self.home) in command:
                 mine.append(pid)
         return sorted(mine)
@@ -322,11 +326,11 @@ class Host:
                 return 1
             ok = self.switch(commit)
             if ok and self.refresh_updater(commit):
-                self.restart()  # start the supervisor from the adopted copy
+                self.restart(whole=True)  # start the supervisor from the adopted copy
                 if not self.healthy():
                     log("the adopted updater did not bring the host back; restoring the previous copy")
                     shutil.copy2(self.home / "bin" / "host.py.prev", self.home / "bin" / "host.py")
-                    self.restart()
+                    self.restart(whole=True)
                     ok = self.healthy()
             self.prune()
             return 0 if ok else 1

@@ -124,7 +124,8 @@ class Maintainer:
             subprocess.run(["git", "clone", self.args.repo, str(self.clone)], check=True, capture_output=True)
         self.configure_push()
         self.git("fetch", "--prune", "origin")
-        self.git("checkout", "-q", "-B", branch, f"origin/{self.args.base}")
+        # -f: an interrupted attempt may have left edits behind; reset and clean discard them next.
+        self.git("checkout", "-q", "-f", "-B", branch, f"origin/{self.args.base}")
         self.git("reset", "-q", "--hard", f"origin/{self.args.base}")
         self.git("clean", "-q", "-fdx", "-e", "node_modules")
         for argv in [shlex.split(c) for c in self.args.setup]:

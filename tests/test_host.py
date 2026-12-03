@@ -48,7 +48,7 @@ class SafeUpdates(unittest.TestCase):
             (target / "deploy" / "host.py").write_text(f"# updater from {commit}\n")
             return target
 
-        for name, value in {"prepare": prepare, "restart": lambda: None,
+        for name, value in {"prepare": prepare, "restart": lambda whole=False: None,
                             "healthy": lambda seconds=45: self.health.pop(0) if self.health else True}.items():
             patcher = mock.patch.object(self.host, name, side_effect=value)
             patcher.start()
@@ -174,6 +174,41 @@ class BootRestart(unittest.TestCase):
                 mock.patch.object(host, "alive", return_value=False):
             host.restart()
         self.assertEqual(signalled, [(4242, 15)])
+
+    def test_switching_releases_leaves_the_supervisor_and_its_workers_running(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(home, ignore_errors=True))
+        host = host_module.Host(home)
+        host.save(host.config_path, {"port": 8793, "python": "python3", "node_bin": "/usr/bin"})
+        supervisor = f"/opt/homebrew/bin/python3.12 {host.home}/bin/host.py --home {host.home} run\n"
+        outputs = {
+            "launchctl": (0, ""),
+            "lsof": (0, "4242\n"),
+            ("ps", "-p", "4242", "ppid="): (0, "4000\n"),
+            ("ps", "-p", "4000", "ppid="): (0, "1\n"),
+            ("ps", "-p", "4242", "command="): (0, f"python3 {host.home}/current/board.py serve --port 8793\n"),
+            ("ps", "-p", "4000", "command="): (0, supervisor),
+        }
+        calls = []
+
+        def run(*argv, **kwargs):
+            calls.append(argv[0])
+            key = ("ps", "-p", argv[-1], argv[2]) if argv[0] == "ps" else argv[0]
+            code, out = outputs[key]
+            return subprocess.CompletedProcess(argv, code, out, "")
+
+        def restart(**kwargs):
+            signalled, calls[:] = [], []
+            with mock.patch.object(host, "run", side_effect=run), \
+                    mock.patch.object(host_module.os, "kill", side_effect=lambda pid, sig: signalled.append(pid) if sig else None), \
+                    mock.patch.object(host, "alive", return_value=False):
+                host.restart(**kwargs)
+            return signalled
+        self.assertEqual(restart(), [4242])
+        self.assertNotIn("launchctl", calls)  # a kickstart would restart the supervisor and stop its workers mid-task
+        self.assertEqual(restart(whole=True), [])  # the login agent restarts as a whole through launchd
+        outputs["launchctl"] = (113, "")
+        self.assertEqual(sorted(restart(whole=True)), [4000, 4242])
 
 
 class Supervisor(unittest.TestCase):
