@@ -342,7 +342,12 @@ def services(host: Host, cfg: dict) -> list:
 def load(path: Path, label: str) -> None:
     domain = f"gui/{os.getuid()}"
     subprocess.run(["launchctl", "bootout", f"{domain}/{label}"], capture_output=True)
-    subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=True)
+    for attempt in range(20):  # bootout returns before the old job is gone; bootstrap fails with 5 until then
+        done = subprocess.run(["launchctl", "bootstrap", domain, str(path)], capture_output=True, text=True)
+        if done.returncode == 0:
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"launchctl bootstrap {label} failed: {done.stderr.strip()}")
 
 
 def install(host: Host, args) -> int:

@@ -46,7 +46,7 @@ It moves the three services to `/Library/LaunchDaemons`. They still run as your 
 The host registers itself with Bonjour as **AI Issue Board**: service `_http._tcp`, subtype `_aiboard`, with `path=/` and `mcp=/mcp` in its TXT record. The Mac's own name, for example `Deniss-Mac-mini.local`, also resolves on the network through mDNS.
 
 ```sh
-dns-sd -B _aiboard._sub._http._tcp         # macOS, or Windows with Bonjour
+dns-sd -B _http._tcp,_aiboard              # macOS, or Windows with Bonjour
 dns-sd -L "AI Issue Board" _http._tcp       # host name, port and TXT record
 avahi-browse -rt _http._tcp                 # Linux
 ```
