@@ -96,3 +96,33 @@ class SafeUpdates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BootRestart(unittest.TestCase):
+    """Without a login session the updater stops only its own server process."""
+
+    def test_only_the_board_server_is_signalled(self):
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(home, ignore_errors=True))
+        host = host_module.Host(home)
+        host.save(host.config_path, {"port": 8793, "python": "python3", "node_bin": "/usr/bin"})
+        outputs = {
+            "launchctl": (113, ""),
+            "lsof": (0, "828\n4242\n"),
+            ("ps", "828"): (0, "/System/Library/CoreServices/loginwindow.app/Contents/MacOS/loginwindow\n"),
+            ("ps", "4242"): (0, f"/opt/homebrew/bin/python3.12 {host.home}/current/board.py --project {host.home}/data/hub serve --port 8793\n"),
+        }
+
+        def run(*argv, **kwargs):
+            key = ("ps", argv[-1]) if argv[0] == "ps" else argv[0]
+            code, out = outputs[key]
+            if argv[0] == "lsof":
+                self.assertIn("-a", argv)
+            return subprocess.CompletedProcess(argv, code, out, "")
+
+        signalled = []
+        with mock.patch.object(host, "run", side_effect=run), \
+                mock.patch.object(host_module.os, "kill", side_effect=lambda pid, sig: signalled.append((pid, sig)) if sig else None), \
+                mock.patch.object(host, "alive", return_value=False):
+            host.restart()
+        self.assertEqual(signalled, [(4242, 15)])

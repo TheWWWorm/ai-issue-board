@@ -39,7 +39,7 @@ Launch agents start when you log in. To start the host after a restart with nobo
 sudo sh ~/AIBoard/enable-boot.sh
 ```
 
-It moves the three services to `/Library/LaunchDaemons`. They still run as your user, with the same files and logs. `sudo sh ~/AIBoard/disable-boot.sh` reverses it. Run `host.py install` afterwards to get login agents back. Also turn off sleep for a headless Mac mini (System Settings → Energy → Prevent automatic sleeping) and enable "Start up automatically after a power failure". The optional agent listener stays a login agent, because agent CLIs keep their sign-in in your login keychain.
+It moves the three services to `/Library/LaunchDaemons`. They still run as your user, with the same files and logs. The host service starts `host.py run`, which reads `config.json`, so changing settings with `install --allow-network …` or `--port` needs no `sudo`. `install` restarts the host itself, and tells you when the daemon files changed and the script needs to run again. `sudo sh ~/AIBoard/disable-boot.sh` reverses it. Run `host.py install` afterwards to get login agents back. Also turn off sleep for a headless Mac mini (System Settings → Energy → Prevent automatic sleeping) and enable "Start up automatically after a power failure". The optional agent listener stays a login agent, because agent CLIs keep their sign-in in your login keychain.
 
 ## Discovery
 
@@ -69,6 +69,7 @@ python3.12 ~/AIBoard/bin/host.py update            # check now
 python3.12 ~/AIBoard/bin/host.py update --ref SHA  # deploy a specific descendant commit
 python3.12 ~/AIBoard/bin/host.py update --force    # retry a rejected commit
 python3.12 ~/AIBoard/bin/host.py rollback
+python3.12 ~/AIBoard/bin/host.py restart           # after editing ~/AIBoard/config.json
 python3.12 ~/AIBoard/bin/host.py uninstall         # removes services, keeps ~/AIBoard
 ```
 
@@ -107,7 +108,7 @@ python board.py team --workspace join --kind agent
 python board.py team inbox
 ```
 
-Requests from the host itself to `127.0.0.1` or `localhost` need no token. Cross-site writes are refused even with the token. Anyone with the token can read and write every project and send commands to every agent. Share it only with machines you trust, and keep the host on a private network. To replace it, edit `~/AIBoard/token`, restart with `launchctl kickstart -k gui/$(id -u)/com.ai-issue-board.host` (or `sudo launchctl kickstart -k system/com.ai-issue-board.host` in boot mode), and update each machine's MCP setting.
+Requests from the host itself to `127.0.0.1` or `localhost` need no token. Cross-site writes are refused even with the token. Anyone with the token can read and write every project and send commands to every agent. Share it only with machines you trust, and keep the host on a private network. To replace it, edit `~/AIBoard/token`, run `python3.12 ~/AIBoard/bin/host.py restart`, and update each machine's MCP setting.
 
 ## Letting an agent act on commands
 

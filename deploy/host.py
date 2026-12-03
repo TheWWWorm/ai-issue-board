@@ -152,25 +152,39 @@ class Host:
         """Restart the host service, whether it runs as a login agent or a boot daemon."""
         if self.run("launchctl", "kickstart", "-k", f"gui/{os.getuid()}/{HOST_LABEL}", check=False, quiet=True).returncode == 0:
             return
-        # A boot daemon cannot be kickstarted without root: stop our listening process and let
+        # A boot daemon cannot be kickstarted without root: stop our own server process and let
         # launchd's KeepAlive start it again from the new `current`.
-        port = self.config()["port"]
-        pids = self.run("lsof", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-u", str(os.getuid()), check=False, quiet=True).stdout.split()
-        for pid in map(int, pids):
-            with contextlib.suppress(ProcessLookupError):
+        pids = self.server_pids()
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(pid, 15)
         deadline = time.monotonic() + 15
         while pids and time.monotonic() < deadline:
-            alive = []
-            for pid in map(int, pids):
-                try:
-                    os.kill(pid, 0)
-                    alive.append(pid)
-                except ProcessLookupError:
-                    pass
-            if not alive:
-                break
+            pids = [pid for pid in pids if self.alive(pid)]
             time.sleep(0.3)
+
+    @staticmethod
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
+    def server_pids(self) -> list:
+        """Processes of this user listening on the board port whose command line is this host's board server."""
+        port = self.config()["port"]
+        # -a: all conditions must hold (lsof ORs them otherwise and would list every process we own).
+        listed = self.run("lsof", "-a", "-t", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-u", str(os.getuid()),
+                          check=False, quiet=True).stdout.split()
+        mine = []
+        for pid in {int(p) for p in listed if p.isdigit()}:
+            command = self.run("ps", "-o", "command=", "-p", str(pid), check=False, quiet=True).stdout
+            if "board.py" in command and " serve " in command and str(self.home) in command:
+                mine.append(pid)
+        return sorted(mine)
 
     def healthy(self, seconds: float = 45) -> bool:
         port = self.config()["port"]
@@ -272,6 +286,20 @@ class Host:
                 self.save(self.state_path, state)
             return 0 if ok else 1
 
+    def serve_argv(self) -> list:
+        cfg = self.config()
+        argv = [cfg["python"], str(self.current / "board.py"), "--project", str(self.data / "hub"), "serve",
+                "--host", cfg["listen"], "--port", str(cfg["port"]), "--workspace", str(self.data / "workspace"),
+                "--token-file", str(self.home / "token")]
+        for network in cfg.get("allow_networks", []):
+            argv += ["--allow-network", network]
+        return argv
+
+    def exec_server(self) -> None:
+        argv = self.serve_argv()
+        os.chdir(self.home)
+        os.execve(argv[0], argv, self.env())
+
     def status(self) -> int:
         state, cfg = self.state(), self.config()
         print(json.dumps({"home": str(self.home), "running": self.running(), "previous": state.get("previous"),
@@ -327,11 +355,9 @@ def write_agent(label: str, argv: list, host: Host, extra: dict, folder: Path = 
 
 def services(host: Host, cfg: dict) -> list:
     """(label, argv, launchd keys) for the host, the updater and the Bonjour advertisement."""
-    py, token = cfg["python"], host.home / "token"
-    serve = [py, host.current / "board.py", "--project", host.data / "hub", "serve", "--host", cfg["listen"],
-             "--port", cfg["port"], "--workspace", host.data / "workspace", "--token-file", token]
-    for network in cfg.get("allow_networks", []):
-        serve += ["--allow-network", network]
+    py = cfg["python"]
+    # The service starts `host.py run`, which reads config.json, so settings change without editing launchd files.
+    serve = [py, host.home / "bin" / "host.py", "--home", host.home, "run"]
     update = [py, host.home / "bin" / "host.py", "--home", host.home, "update"]
     # Shows up as "AI Issue Board" in Bonjour browsers; _aiboard is a subtype agents can look for.
     bonjour = ["/usr/bin/dns-sd", "-R", cfg.get("name", "AI Issue Board"), "_http._tcp,_aiboard", "local", cfg["port"],
@@ -403,6 +429,13 @@ def install(host: Host, args) -> int:
         for label, argv, keys in units[1:]:
             load(write_agent(label, argv, host, keys), label)
     write_boot_script(host, cfg)
+    if booting:
+        installed = (DAEMONS / f"{HOST_LABEL}.plist").read_bytes()
+        if installed != (host.home / "launchd" / f"{HOST_LABEL}.plist").read_bytes():
+            log(f"the boot daemons are out of date; update them with:  sudo sh {host.home / 'enable-boot.sh'}")
+        else:
+            host.restart()
+            log("restarted the host with the new settings: " + ("healthy" if host.healthy() else "NOT ANSWERING"))
     if not booting:
         log(f"services start when you log in. To start them at boot without a login, run once:  sudo sh {host.home / 'enable-boot.sh'}")
     log(f"installed: http://{subprocess.run(['scutil', '--get', 'LocalHostName'], capture_output=True, text=True).stdout.strip()}.local:{cfg['port']}/")
@@ -476,6 +509,8 @@ def main(argv=None) -> int:
     upd.add_argument("--force", action="store_true", help="retry a rejected commit or allow a non-forward move")
     sub.add_parser("rollback", help="return to the previous release")
     sub.add_parser("status")
+    sub.add_parser("run", help="start the board server with the configured settings (used by launchd)")
+    sub.add_parser("restart", help="restart the board server after changing config.json")
     agent = sub.add_parser("agent", help="install a listener that runs a local agent CLI on received commands")
     agent.add_argument("--worker", required=True)
     agent.add_argument("--exec", dest="exec_", required=True, help='for example "claude -p" or "codex exec -"')
@@ -491,6 +526,11 @@ def main(argv=None) -> int:
             return host.update(args.ref, args.force)
         if args.command == "rollback":
             return host.rollback()
+        if args.command == "run":
+            host.exec_server()
+        if args.command == "restart":
+            host.restart()
+            return host.status()
         if args.command == "agent":
             return install_agent(host, args)
         if args.command == "uninstall":
