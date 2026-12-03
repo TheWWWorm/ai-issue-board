@@ -361,11 +361,13 @@ class Host:
             signal.signal(signal.SIGINT, stop)
         release = None
         while not stopping:
+            secrets: dict = {}
             try:
                 wanted = {"server": self.serve_argv()}
                 for worker in self.config().get("workers", []):
                     if worker.get("enabled", True):
                         wanted["worker:" + worker["worker"]] = self.worker_argv(worker)
+                        secrets["worker:" + worker["worker"]] = worker.get("secrets", {})
             except (OSError, ValueError, KeyError) as error:
                 log(f"config.json unreadable, keeping what runs: {error}")
                 wanted = {k: v[0] for k, v in children.items()}
@@ -387,12 +389,22 @@ class Host:
                     entry[2] = time.monotonic() + (2 if quick else 30)
                 if entry and entry[2] and time.monotonic() < entry[2]:
                     continue
+                env = self.env()
+                try:
+                    # Secrets reach only this worker's environment; config.json holds file paths, not values.
+                    for name, path in secrets.get(key, {}).items():
+                        env[name] = Path(path).expanduser().read_text(encoding="utf-8").strip()
+                except OSError as error:
+                    if not (entry and entry[1] is None):
+                        log(f"{key} waits for its secret: {error}")
+                    children[key] = [argv, None, time.monotonic() + 5]
+                    continue
                 out = None
                 if key != "server":
                     self.logs.mkdir(parents=True, exist_ok=True)
                     out = open(self.logs / f"{key.replace(':', '-')}.log", "a")
                 log(f"starting {key}")
-                proc = subprocess.Popen(argv, env=self.env(), stdout=out, stderr=subprocess.STDOUT if out else None,
+                proc = subprocess.Popen(argv, env=env, stdout=out, stderr=subprocess.STDOUT if out else None,
                                         cwd=self.home)
                 children[key] = [argv, proc, None]
             time.sleep(1)

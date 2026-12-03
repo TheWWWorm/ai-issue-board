@@ -181,12 +181,21 @@ class Supervisor(unittest.TestCase):
         self.assertEqual(lines(1), ["one --project " + str(host.home / "data" / "hub") + " serve"])
         host.save(host.config_path, {**config, "workers": [{"worker": "board-dev", "args": ["maintain", "--once"]}]})
         self.assertEqual(lines(2)[1], "one team --url http://127.0.0.1:1")
+        secret = home / "secret.txt"
+        host.save(host.config_path, {**config, "workers": [
+            {"worker": "board-dev", "args": ["maintain", "--once"]},
+            {"worker": "needs-key", "args": ["listen"], "secrets": {"TRACE_SECRET": str(secret)}}]})
+        time.sleep(2)
+        self.assertEqual(len(trace.read_text().splitlines()), 2)  # waits for its secret file
+        secret.write_text("value\n")
+        self.assertEqual(lines(3)[2], "one team --url http://127.0.0.1:1")
+        host.save(host.config_path, {**config, "workers": [{"worker": "board-dev", "args": ["maintain", "--once"]}]})
         link = home / "current.tmp"
         link.symlink_to(home / "releases" / "two")
         os.replace(link, home / "current")
         # Only the server follows the release at once; workers restart themselves between tasks.
-        self.assertEqual(lines(3)[2].split()[:2], ["two", "--project"])
+        self.assertEqual(lines(4)[3].split()[:2], ["two", "--project"])
         time.sleep(2)
-        self.assertEqual(len(trace.read_text().splitlines()), 3)
+        self.assertEqual(len(trace.read_text().splitlines()), 4)
         proc.terminate()
         self.assertEqual(proc.wait(20), 0)

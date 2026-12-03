@@ -145,6 +145,15 @@ For each unclaimed issue with status New (bugs, features, tasks and issues, most
 3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main` (rebasing and re-checking once if main moved), and the host then deploys it after its own build and tests. `branch` pushes the branch for review. `none` keeps the commit in the clone.
 4. notes the outcome on the issue, sets it to **Fixed in source** when something was published, and releases the claim.
 
+To use Claude Code as the agent, create a long-lived token with `claude setup-token` and save it to a file only you can read. Boot daemons cannot use the keychain sign-in. Give the worker the file under `secrets` in `config.json`. The supervisor passes it to that worker's environment only, and waits for the file if it is missing:
+
+```json
+{"worker": "board-dev", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": "~/AIBoard/keys/claude-token"},
+ "args": ["maintain", "--exec", "claude -p --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(git diff:*)','Bash(git status)'", "…"]}
+```
+
+Claude Code has no OS sandbox. Its permission rules let it edit files in the clone and run only the listed commands. Everything else, including `git commit` and `git push`, is denied in headless mode.
+
 An attempt that changes nothing or fails is not repeated until someone adds a note or edits the issue, for example by answering the agent's question. Commands from `--allow-from` handles are worked the same way and finished with the result. Boot daemons cannot read the login keychain, so HTTPS pushes that rely on it fail there. Give the maintainer a deploy key instead. It only grants access to that one repository:
 
 ```sh
