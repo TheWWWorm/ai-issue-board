@@ -269,8 +269,31 @@ class Host:
                 self.save(self.state_path, state)
                 return 1
             ok = self.switch(commit)
+            if ok:
+                self.refresh_updater(commit)
             self.prune()
             return 0 if ok else 1
+
+    def refresh_updater(self, commit: str) -> None:
+        """Adopt the updater from a release that passed its tests and health check (no sudo needed later).
+
+        launchd only ever starts bin/host.py, so fixes to the updater and service arguments arrive
+        with normal updates. The replaced copy stays as bin/host.py.prev."""
+        source, target = self.releases / commit / "deploy" / "host.py", self.home / "bin" / "host.py"
+        if not source.exists() or (target.exists() and target.read_bytes() == source.read_bytes()):
+            return
+        check = self.run(self.config()["python"], "-c", "import ast,sys; ast.parse(open(sys.argv[1]).read())", source,
+                         check=False, quiet=True)
+        if check.returncode:
+            log(f"kept the current updater: {source} does not parse")
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.exists():
+            shutil.copy2(target, target.with_suffix(".py.prev"))
+        temp = target.with_suffix(".tmp")
+        shutil.copy2(source, temp)
+        os.replace(temp, target)
+        log(f"updater refreshed from {commit[:12]}")
 
     def rollback(self) -> int:
         with self.locked():

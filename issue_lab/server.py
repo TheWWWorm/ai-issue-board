@@ -18,6 +18,7 @@ from .boardlib import Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NA
 from .team import Conflict, handle
 from .workspace import Workspace
 from .mcp import Endpoint
+from .connect import connect_page, places, setup_markdown
 
 DIST = HERE.parent / "dist" / "issue-lab" / "browser"
 FILE_PAGE = """<!doctype html><meta charset="utf-8"><title>%(title)s</title>
@@ -52,7 +53,8 @@ p[role=alert]{color:#c0392b}
 <main><h1>AI Issue Board</h1>
 <p>This host is shared on the local network. Enter the access token from the host machine.</p>
 <form id="f"><label for="t">Access token</label><input id="t" type="password" autocomplete="current-password" required autofocus>
-<button type="submit">Open the workspace</button><p id="e" role="alert"></p></form></main>
+<button type="submit">Open the workspace</button><p id="e" role="alert"></p></form>
+<p>Setting up another machine or an agent? See <a href="/connect">how to connect</a>.</p></main>
 <script>
 document.getElementById('f').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -163,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, LOGIN_PAGE.encode("utf-8"), "text/html; charset=utf-8")
             if parts == ["api", "login"] and method == "POST":
                 return self.login()
+            if method == "GET" and parts in (["connect"], ["setup.md"]):
+                return self.setup_page(parts[0])
             if not self.authorized():
                 if method == "GET" and parts[:1] != ["api"] and "api" not in parts[2:3]:
                     self.send_response(303)
@@ -182,6 +186,15 @@ class Handler(BaseHTTPRequestHandler):
             self.json({"error": str(error)}, 400)
         except (ValueError, LookupError, TypeError, AttributeError) as error:
             self.json({"error": f"bad request: {error}"}, 400)
+
+    def setup_page(self, page: str) -> None:
+        """Public: connection steps hold addresses, never the token."""
+        on_host = self.local()
+        needs_token = not (on_host or self.trusted_network())
+        where = places(self.server.server_address[1], bool(self.token or self.networks), on_host)
+        if page == "setup.md":
+            return self.reply(200, setup_markdown(where, needs_token).encode("utf-8"), "text/markdown; charset=utf-8")
+        return self.reply(200, connect_page(where, needs_token).encode("utf-8"), "text/html; charset=utf-8")
 
     def login(self) -> None:
         offered = str(self.payload().get("token", ""))

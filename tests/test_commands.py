@@ -282,3 +282,22 @@ class HostOwnName(Host):
         # On the host, Deniss-Mac-mini.local resolves to 127.0.0.1.
         self.assertEqual(self.call("/api/board", headers={"Host": "deniss-mac-mini.local:8793"})[0], 200)
         self.assertEqual(self.call("/api/board", headers={"Host": "rebind.attacker.example:8793"})[0], 401)
+
+
+class SetupPages(Host):
+    token = TOKEN
+
+    def test_steps_adapt_to_the_visitor_and_never_include_the_token(self):
+        code, steps = self.call("/setup.md", headers={"Host": "board-host.lan:1"})
+        self.assertEqual(code, 200)
+        text = steps.decode()
+        self.assertIn("BOARD_TOKEN", text)
+        self.assertIn("/mcp?worker=HANDLE", text)
+        self.assertNotIn(TOKEN, text)
+        local = self.call("/setup.md")[1].decode()
+        self.assertIn(f'aiboard "http://127.0.0.1:{self.port}/mcp?worker=HANDLE"', local)
+        self.assertNotIn("Authorization", local)
+        code, page = self.call("/connect", headers={"Host": "board-host.lan:1"})
+        self.assertEqual(code, 200)
+        self.assertNotIn(TOKEN, page.decode())
+        self.assertIn("/connect", self.call("/login", headers={"Host": "board-host.lan:1"})[1].decode())

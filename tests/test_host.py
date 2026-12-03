@@ -38,8 +38,9 @@ class SafeUpdates(unittest.TestCase):
         def prepare(commit):
             self.prepared.append(commit)
             target = self.host.releases / commit
-            target.mkdir(parents=True, exist_ok=True)
+            (target / "deploy").mkdir(parents=True, exist_ok=True)
             (target / ".release-ok").write_text("ok")
+            (target / "deploy" / "host.py").write_text(f"# updater from {commit}\n")
             return target
 
         for name, value in {"prepare": prepare, "restart": lambda: None,
@@ -96,6 +97,22 @@ class SafeUpdates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UpdaterRefresh(SafeUpdates):
+    def test_healthy_release_brings_its_updater_and_broken_ones_do_not(self):
+        self.host.update()
+        updater = self.host.home / "bin" / "host.py"
+        self.assertEqual(updater.read_text(), f"# updater from {self.first}\n")
+        bad = self.commit("bad")
+        self.health = [False, True]
+        self.host.update()
+        self.assertEqual(updater.read_text(), f"# updater from {self.first}\n")
+        good = self.commit("good")
+        self.host.update()
+        self.assertEqual(updater.read_text(), f"# updater from {good}\n")
+        self.assertEqual((self.host.home / "bin" / "host.py.prev").read_text(), f"# updater from {self.first}\n")
+        self.assertNotEqual(bad, good)
 
 
 class BootRestart(unittest.TestCase):

@@ -577,3 +577,24 @@ test('opening an issue floats over the board without moving or resizing its cont
     expect(await measure()).toEqual(before);
   }
 });
+
+test('connect page gives agents a copyable setup message and live commands', async ({ page, host }) => {
+  await page.goto(host);
+  await page.getByRole('link', { name: 'Connect a machine' }).click();
+  await expect(page.getByRole('heading', { name: 'Connect a machine' })).toBeVisible();
+  const prompt = page.getByLabel('Message for the agent');
+  await expect(prompt).toHaveValue(new RegExp(`curl -s ${host}/setup.md`));
+  await page.getByLabel('Worker name for that machine’s agent'.replace('’', "'")).fill('Lab PC-claude');
+  await expect(page.getByLabel('Claude Code', { exact: true })).toHaveValue(
+    `claude mcp add --scope user --transport http aiboard "${host}/mcp?worker=lab-pc-claude"`,
+  );
+  await expect(page.getByLabel('Codex', { exact: true })).toHaveValue(
+    `codex mcp add aiboard --url "${host}/mcp?worker=lab-pc-codex"`,
+  );
+  await page.getByRole('button', { name: 'Copy message' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('status').first()).toHaveText('Copied');
+  const steps = await (await page.request.get(host + '/setup.md')).text();
+  expect(steps).toContain(`claude mcp add --scope user --transport http aiboard "${host}/mcp?worker=HANDLE"`);
+  expect(steps).not.toContain('BOARD_TOKEN');
+});
