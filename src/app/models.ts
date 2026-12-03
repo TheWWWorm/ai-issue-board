@@ -66,6 +66,8 @@ export interface Snapshot {
   meta: {
     project: string;
     repo: string;
+    synced: string;
+    via: string;
     statuses: string[];
     claim_limit: number;
     claim_stale_seconds: number;

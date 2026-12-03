@@ -114,6 +114,8 @@ TOOLS = [
             claimed_by={"type": "string", "description": "Worker handle, or '-' for unclaimed issues."},
             tag={"type": "string", "description": "Exact tag."}, open_only={"type": "boolean"}, limit=I)),
     ("stats", "Count issues by source label and status for one project.", schema(["project"], project=PROJECT)),
+    ("sync", "Refresh the project's GitHub issues now. Read-only: nothing is written to GitHub.",
+     schema(["project"], project=PROJECT)),
     ("get_issue", "Full issue with notes, attachment URLs, links, claim and status.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("similar_issues", "Find likely duplicates by issue ID or proposed title. Returns scores and bundle membership.",
      SIMILAR_SCHEMA),
@@ -318,6 +320,9 @@ class Endpoint:
             if len(query) != 1 or not all(isinstance(value, str) and value.strip() for value in query.values()):
                 raise BoardError("provide exactly one non-empty id or title")
             return {"issues": similar_candidates(board, **query)}
+        if name == "sync":
+            board, _ = ws.resolve(a["project"])
+            return {**board.sync(), "repo": board.config().get("github", {}).get("repo", "")}
         if name in ("upload_attachment", "fetch_attachment"):
             board, _ = ws.resolve(a["project"])
             if name == "fetch_attachment":

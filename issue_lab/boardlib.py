@@ -343,9 +343,27 @@ def read_title(raw: str, suffixes=()) -> dict:
     return {"title": title.strip(), "build": build, "type": kind, "area": area}
 
 
-def fetch_github(repo: str) -> tuple[list[dict], str]:
-    """All issues of `repo`, newest first, in the cache's own shape. Returns (issues, how)."""
-    gh = shutil.which("gh")
+GITHUB_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
+GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
+GITHUB_MINUTES = 7 * 24 * 60
+
+
+def github_get(url: str, token: str = "") -> list:
+    """One page of a read-only GitHub REST request; only GET is ever sent."""
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "issue-board"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(request, timeout=60) as reply:
+        return json.loads(reply.read().decode("utf-8"))
+
+
+def fetch_github(repo: str, token: str = "") -> tuple[list[dict], str]:
+    """All issues of `repo`, newest first, in the cache's own shape. Returns (issues, how).
+
+    With a project token, issues and their comments come from the REST API. Without one, `gh` (with comments)
+    or the anonymous REST API (without comments) is used. Nothing is ever written to GitHub."""
+    gh = None if token else shutil.which("gh")
     if gh:
         run = subprocess.run(
             [gh, "issue", "list", "--repo", repo, "--state", "all", "--limit", "5000", "--json", GH_FIELDS],
@@ -362,11 +380,7 @@ def fetch_github(repo: str) -> tuple[list[dict], str]:
             } for i in json.loads(run.stdout)], "gh"
     issues, page = [], 1
     while True:
-        request = urllib.request.Request(
-            f"https://api.github.com/repos/{repo}/issues?state=all&per_page=100&page={page}",
-            headers={"Accept": "application/vnd.github+json", "User-Agent": "issue-board"})
-        with urllib.request.urlopen(request, timeout=60) as reply:
-            batch = json.loads(reply.read().decode("utf-8"))
+        batch = github_get(f"https://api.github.com/repos/{repo}/issues?state=all&per_page=100&page={page}", token)
         issues += [{
             "number": i["number"], "title": i["title"], "state": i["state"],
             "state_reason": i.get("state_reason") or "", "labels": [l["name"] for l in i.get("labels", [])],
@@ -375,8 +389,25 @@ def fetch_github(repo: str) -> tuple[list[dict], str]:
             "comments": i.get("comments", 0), "thread": [],
         } for i in batch if "pull_request" not in i]
         if len(batch) < 100:
-            return issues, "rest"
+            break
         page += 1
+    if not token:
+        return issues, "rest"
+    threads: dict[int, list[dict]] = {}
+    page = 1
+    while True:
+        batch = github_get(f"https://api.github.com/repos/{repo}/issues/comments"
+                           f"?sort=created&direction=asc&per_page=100&page={page}", token)
+        for comment in batch:
+            number = str(comment.get("issue_url", "")).rsplit("/", 1)[-1]
+            threads.setdefault(number, []).append({"author": (comment.get("user") or {}).get("login", ""),
+                                                   "at": comment.get("created_at") or "", "body": comment.get("body") or ""})
+        if len(batch) < 100:
+            break
+        page += 1
+    for issue in issues:
+        issue["thread"] = threads.get(str(issue["number"]), [])
+    return issues, "token"
 
 
 # ---------------------------------------------------------------------------
@@ -606,7 +637,10 @@ class Board:
         overlay, changelog, tests = self.overlay(), self.changelog(), self.tests()
         merged: dict[str, dict] = {}
         suffixes = self.config().get("github", {}).get("title_suffixes", ())
-        for issue in self.github().get("issues", []):
+        cached = self.github()
+        repo = self.config().get("github", {}).get("repo", "")
+        # Issues fetched for another repository stay out once the project names a different one.
+        for issue in cached.get("issues", []) if cached.get("repo", "").casefold() == repo.casefold() else []:
             number = issue["number"]
             releases = changelog.get(number, [])
             status = "closed" if issue["state"] == "closed" else "fixed" if releases else "new"
@@ -743,15 +777,68 @@ class Board:
 
     # -- sync ---------------------------------------------------------------
 
+    @property
+    def github_token_path(self) -> Path:
+        # Kept in the ignored cache, never in sources.json; the name keeps it out of the file viewer.
+        return self.cache_dir / "github.credential"
+
+    def github_token(self) -> str:
+        try:
+            return self.github_token_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    def github_minutes(self, default: float) -> float:
+        """The project's refresh interval in minutes; 0 means no periodic refresh."""
+        minutes = self.config().get("github", {}).get("sync_minutes")
+        return default if minutes is None else minutes
+
+    def github_settings(self) -> dict:
+        github = self.config().get("github", {})
+        return {"repo": github.get("repo", ""), "sync_minutes": github.get("sync_minutes"),
+                "token_set": bool(self.github_token())}
+
+    def save_github(self, repo, sync_minutes=None, token=None, clear_token=False) -> dict:
+        """Set the project's GitHub source. The read-only token stays on the host and is never returned."""
+        if not isinstance(repo, str) or (repo.strip() and not GITHUB_REPO.fullmatch(repo.strip())):
+            raise BoardError("Use an owner/name GitHub repository, or leave it empty")
+        if sync_minutes is not None and (isinstance(sync_minutes, bool) or not isinstance(sync_minutes, (int, float))
+                                         or not 0 <= sync_minutes <= GITHUB_MINUTES):
+            raise BoardError(f"Use a sync interval from 0 (off) to {GITHUB_MINUTES} minutes, or none for the host default")
+        if token is not None and (not isinstance(token, str)
+                                  or (token.strip() and not GITHUB_TOKEN.fullmatch(token.strip()))):
+            raise BoardError("A GitHub token has 20 to 255 letters, digits or underscores")
+        with self._write_lock():
+            config = self.config()
+            github = {k: v for k, v in config.get("github", {}).items() if k not in ("repo", "sync_minutes")}
+            if repo.strip():
+                github["repo"] = repo.strip()
+            if sync_minutes is not None:
+                github["sync_minutes"] = sync_minutes
+            config = {k: v for k, v in config.items() if k != "github"}
+            if github:
+                config["github"] = github
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            self._replace(self.config_path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+            if clear_token:
+                self.github_token_path.unlink(missing_ok=True)
+            elif token and token.strip():
+                temp = self.github_token_path.with_name(f"{self.github_token_path.name}.{uuid4().hex}.tmp")
+                with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as file:
+                    file.write(token.strip())
+                os.replace(temp, self.github_token_path)
+        return self.github_settings()
+
     def sync(self) -> dict:
-        """Refresh the GitHub issues cache."""
+        """Refresh the GitHub issues cache. Only reads from GitHub."""
         repo = self.config().get("github", {}).get("repo")
         if not repo:
             raise BoardError("sources.json names no GitHub repository")
+        token = self.github_token()
         try:
-            issues, via = self.fetch(repo)
+            issues, via = self.fetch(repo, token) if token else self.fetch(repo)
         except (OSError, subprocess.SubprocessError, urllib.error.URLError, ValueError) as error:
-            self.sync_error = f"GitHub sync failed: {error}"
+            self.sync_error = f"GitHub sync failed: {error}".replace(token, "***") if token else f"GitHub sync failed: {error}"
             raise BoardError(self.sync_error) from error
         self.sync_error = ""
         self.cache_dir.mkdir(parents=True, exist_ok=True)

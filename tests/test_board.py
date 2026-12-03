@@ -281,6 +281,60 @@ class GitHubIssues(BoardCase):
         self.assertEqual(self.board.similar("GH-7")[0]["id"], "GH-8")
         self.assertEqual(self.board.similar("GH-10"), [])
 
+    def test_project_settings_keep_the_token_on_the_host(self):
+        token = "github_pat_" + "a" * 30
+        seen = []
+        self.board.fetch = lambda repo, token="": seen.append((repo, token)) or (list(self.issues), "token")
+        settings = self.board.save_github("example/other", 30, token)
+        self.assertEqual(settings, {"repo": "example/other", "sync_minutes": 30, "token_set": True})
+        config = json.loads(self.board.config_path.read_text(encoding="utf-8"))
+        self.assertEqual(config["github"], {**CONFIG["github"], "repo": "example/other", "sync_minutes": 30})
+        self.assertNotIn(token, self.board.config_path.read_text(encoding="utf-8"))
+        self.assertNotIn("GH-7", self.board.items())  # cached issues of the previous repository are not shown
+        self.assertEqual(self.board.github_minutes(10), 30)
+        self.board.sync()
+        self.assertEqual(seen, [("example/other", token)])
+        self.assertIn("GH-7", self.board.items())
+        if sys.platform != "win32":
+            self.assertEqual(self.board.github_token_path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.board.save_github("example/other")["token_set"], True)  # an omitted token is kept
+        self.assertEqual(self.board.github_minutes(10), 10)
+        for bad in (("not a repo",), ("example/other", -1), ("example/other", True), ("example/other", None, "short"),
+                    ("example/other", None, "has spaces in the token text")):
+            with self.assertRaises(boardlib.BoardError):
+                self.board.save_github(*bad)
+        self.assertEqual(self.board.save_github("", None, None, True), {"repo": "", "sync_minutes": None, "token_set": False})
+        self.assertEqual(json.loads(self.board.config_path.read_text(encoding="utf-8"))["github"],
+                         {"parse_game_titles": True, "title_suffixes": ["Проклятые земли"]})
+
+    def test_a_token_reads_comment_text_without_writing_to_github(self):
+        requests = []
+
+        def reply(request, timeout):
+            requests.append(request)
+            pages = {
+                "/repos/example/game/issues?": [{**issue(5, "Crash"), "html_url": "https://github.com/example/game/issues/5",
+                                                 "user": {"login": "reporter"}, "created_at": "", "updated_at": "",
+                                                 "closed_at": None, "comments": 1},
+                                                {"number": 6, "title": "A pull request", "pull_request": {}}],
+                "/repos/example/game/issues/comments?": [{"issue_url": "https://api.github.com/repos/example/game/issues/5",
+                                                          "user": {"login": "dev"}, "created_at": "2026-11-02T00:00:00Z",
+                                                          "body": "Fixed in 1.3"}],
+            }
+            body = next(value for key, value in pages.items() if key in request.full_url)
+            return contextlib.closing(io.BytesIO(json.dumps(body).encode()))
+
+        with mock.patch("issue_lab.boardlib.shutil.which", return_value="gh"), \
+                mock.patch("issue_lab.boardlib.subprocess.run") as run, \
+                mock.patch("issue_lab.boardlib.urllib.request.urlopen", side_effect=reply):
+            issues, via = boardlib.fetch_github("example/game", "ghp_" + "b" * 36)
+        run.assert_not_called()
+        self.assertEqual(via, "token")
+        self.assertEqual([i["number"] for i in issues], [5])
+        self.assertEqual(issues[0]["thread"], [{"author": "dev", "at": "2026-11-02T00:00:00Z", "body": "Fixed in 1.3"}])
+        self.assertEqual({r.get_method() for r in requests}, {"GET"})
+        self.assertEqual({r.get_header("Authorization") for r in requests}, {"Bearer ghp_" + "b" * 36})
+
 
 class Decisions(BoardCase):
     def test_a_sync_keeps_what_was_decided(self):
@@ -606,6 +660,25 @@ class Server(BoardCase):
         except urllib.error.HTTPError as error:
             with error:
                 return error.code, error.read().decode("utf-8")
+
+    def test_github_settings_never_return_the_token(self):
+        token = "ghp_" + "c" * 36
+        status, text = self.call("PATCH", "/api/github", {"repo": "example/game", "sync_minutes": 5, "token": token})
+        self.assertEqual((status, json.loads(text)), (200, {"repo": "example/game", "sync_minutes": 5, "token_set": True}))
+        for path in ("/api/github", "/api/board", "/api/sources", "/api/export"):
+            self.assertNotIn(token, self.call("GET", path)[1], path)
+        self.assertEqual(self.call("GET", "/file?path=.dev/board/github.credential")[0], 404)
+
+        def fail(repo, token):
+            raise urllib.error.URLError(f"refused for {token}")
+        self.board.fetch = fail
+        status, text = self.call("POST", "/api/sync")
+        self.assertEqual(status, 400)
+        self.assertNotIn(token, text)
+        self.assertNotIn(token, self.call("GET", "/api/board")[1])
+        self.assertEqual(self.call("PATCH", "/api/github", {"repo": "../x"})[0], 400)
+        status, text = self.call("PATCH", "/api/github", {"repo": "example/game", "clear_token": True})
+        self.assertEqual(json.loads(text), {"repo": "example/game", "sync_minutes": None, "token_set": False})
 
     def test_page_and_api(self):
         status, page = self.call("GET", "/classic")

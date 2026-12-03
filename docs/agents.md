@@ -54,6 +54,7 @@ The HTTP equivalents are `/api/workspace/team` and `/api/workspace/team/messages
 | Close or reopen | PATCH /api/questions/ID | closed, a boolean |
 | Create a bundle | POST /api/bundles | title and optional description |
 | Refresh GitHub cache | POST /api/sync | Empty JSON object |
+| GitHub source settings | GET or PATCH /api/github | PATCH takes repo, sync_minutes (null for the host default), optional token and clear_token. Responses report token_set, never the token |
 
 ### Script REST API
 
@@ -96,7 +97,7 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 ## MCP tools
 
-A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `release_stale_claim`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
+A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `release_stale_claim`, `sync` (refresh a project's GitHub issues, read-only), `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
 ### Host unreachable
 

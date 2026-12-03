@@ -379,6 +379,13 @@ class Handler(BaseHTTPRequestHandler):
                 return board.save_records(body.get("records"), body.get("version"), self.workspace.private_path)
         if method == "POST" and rest == ["sources", "refresh"]:
             return board.refresh_records()
+        if rest == ["github"]:
+            if method == "GET":
+                return board.github_settings()
+            if method == "PATCH":
+                body = self.payload()
+                return board.save_github(body.get("repo", ""), body.get("sync_minutes"), body.get("token"),
+                                         body.get("clear_token") is True)
         if method == "POST" and rest == ["sync"]:
             return {**board.sync(), "rev": board.rev()}
         if method == "POST" and rest == ["files"]:
@@ -589,13 +596,32 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
                 return
             time.sleep(minutes * 60)
 
+    def keep_github(project_board, tick=15):
+        """Follow the project's own repository and interval; a changed repository is fetched at the next tick."""
+        def refresh():
+            try:
+                project_board.sync()
+            except (BoardError, OSError) as error:
+                print(error, file=sys.stderr)
+        repo, last = project_board.config().get("github", {}).get("repo", ""), time.monotonic()
+        if repo and sync_first:
+            refresh()
+        while True:
+            time.sleep(tick)
+            current, interval = project_board.config().get("github", {}).get("repo", ""), project_board.github_minutes(minutes)
+            if current and interval > 0 and (current != repo or time.monotonic() - last >= interval * 60):
+                repo, last = current, time.monotonic()
+                refresh()
+
     registry = server.RequestHandlerClass.workspace
     if access_file is not None and registry.contains(access_file.resolve()):
         server.server_close()
         raise BoardError("Keep the access file outside all project roots and the workspace directory")
     for project in registry.projects():
         project_board, _ = registry.resolve(project["slug"])
-        if project_board.config().get("github", {}).get("repo"):
+        if minutes > 0:
+            threading.Thread(target=keep_github, args=(project_board,), daemon=True).start()
+        elif sync_first and project_board.config().get("github", {}).get("repo"):
             threading.Thread(target=keep_synced, args=(project_board.sync,), daemon=True).start()
         if project_board.config().get("record_checkout"):
             threading.Thread(target=keep_synced, args=(project_board.refresh_records,), daemon=True).start()

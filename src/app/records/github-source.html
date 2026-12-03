@@ -1,0 +1,92 @@
+<section class="github" aria-labelledby="github-source-heading">
+  <h2 id="github-source-heading">GitHub issues</h2>
+  <p>
+    Issues are read from GitHub and never written back. A closed GitHub issue replaces an older
+    stage set on the board.
+  </p>
+  @if (meta(); as current) {
+    @if (current.repo) {
+      <p>
+        <strong>{{ current.repo }}</strong> ·
+        @if (current.synced) {
+          Last fetched {{ current.synced }} via {{ via() }}
+        } @else {
+          Awaiting first fetch
+        }
+      </p>
+    }
+    @if (current.sync_error) {
+      <p class="error">{{ current.sync_error }}</p>
+    }
+  }
+  @if (settings(); as current) {
+    <form (submit)="$event.preventDefault(); save()">
+      <label for="github-repo">Repository (owner/name)</label>
+      <input
+        #repoField
+        id="github-repo"
+        name="repo"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="owner/name"
+        [value]="repo"
+        [disabled]="busy()"
+        (input)="repo = repoField.value"
+      />
+      <label for="github-minutes">Refresh interval in minutes</label>
+      <input
+        #minutesField
+        id="github-minutes"
+        name="sync_minutes"
+        type="number"
+        min="0"
+        max="10080"
+        aria-describedby="github-minutes-help"
+        [value]="minutes"
+        [disabled]="busy()"
+        (input)="minutes = minutesField.value"
+      />
+      <p id="github-minutes-help" class="help">Leave empty for the host default. Use 0 to turn it off.</p>
+      <label for="github-token">Read-only token</label>
+      <input
+        #tokenField
+        id="github-token"
+        name="token"
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+        aria-describedby="github-token-help"
+        [value]="token"
+        [disabled]="busy()"
+        (input)="token = tokenField.value"
+      />
+      <p id="github-token-help" class="help">
+        {{ current.token_set ? 'A token is saved on the host.' : 'No token saved.' }}
+        A token with read access to issues brings in comment text and private repositories. It is
+        stored on the host and never shown again.
+      </p>
+      @if (current.token_set) {
+        <label class="check">
+          <input
+            #clearField
+            type="checkbox"
+            name="clear_token"
+            [checked]="clearToken"
+            [disabled]="busy()"
+            (change)="clearToken = clearField.checked"
+          />
+          Remove the saved token
+        </label>
+      }
+      <button type="submit" [disabled]="busy()">Save GitHub settings</button>
+      <button type="button" [disabled]="busy() || !current.repo" (click)="sync()">
+        Fetch issues now
+      </button>
+    </form>
+  } @else if (busy()) {
+    <p>Loading GitHub settings…</p>
+  } @else {
+    <button type="button" (click)="load()">Retry loading GitHub settings</button>
+  }
+  <p role="status">{{ message() }}</p>
+</section>

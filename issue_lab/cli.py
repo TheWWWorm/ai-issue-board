@@ -66,7 +66,7 @@ def main(argv=None, board: Board | None = None) -> int:
     cmd.add_argument("--token-file", type=Path, help="file holding the shared access token for network clients")
     cmd.add_argument("--allow-network", action="append", default=[], metavar="CIDR",
                      help="let devices on this network in without the token, for example 192.168.0.0/24 (repeatable)")
-    cmd.add_argument("--sync-minutes", type=float, default=10, help="GitHub and Markdown checkout refresh interval; 0 turns it off")
+    cmd.add_argument("--sync-minutes", type=float, default=10, help="GitHub and Markdown checkout refresh interval; a project's own GitHub interval takes precedence; 0 turns it off")
     cmd.add_argument("--no-sync", action="store_true", help="skip GitHub and Markdown checkout refresh at start")
 
     sub.add_parser("sync", help="refresh GitHub issues now")

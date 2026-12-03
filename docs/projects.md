@@ -122,3 +122,20 @@ when adding a new path. For a terminal-only refresh, run
 A failed refresh retains the last complete snapshot. The host logs scheduled refresh
 errors, and the Sources page reports errors for manual refreshes. The checkout content
 is private project data and the configured record files are visible to board clients.
+
+### GitHub issues
+
+Set a repository under **Sources → GitHub issues** (or `"github": {"repo": "OWNER/REPOSITORY"}`
+in `sources.json`) to show its issues as `GH-*` entries. The board only reads from GitHub.
+The host fetches at startup and then at the project's **Refresh interval**
+(`github.sync_minutes`), or at the `--sync-minutes` interval when the project sets none.
+A project interval of 0 turns periodic fetches off; `--sync-minutes 0` turns them off for
+every project. A changed repository is fetched within a minute. **Fetch issues now**,
+`python board.py --project PROJECT sync` and the MCP `sync` tool fetch immediately.
+
+Without a token the host uses `gh` when installed (with comment text) or the public REST
+API (without comments). A **Read-only token** (a fine-grained token with read access to
+issues) brings comment text and private repositories through the REST API. The token is
+kept in `.dev/board/github.credential` on the host, outside `sources.json`, and is never
+returned to clients. A closed GitHub issue replaces a stage set on the board before it
+closed, as with other sources.

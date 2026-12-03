@@ -234,6 +234,17 @@ class McpEndpoint(Host):
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
         self.assertEqual(self.call("/mcp")[0], 405)
 
+    def test_sync_tool_refreshes_github_issues_read_only(self):
+        self.assertTrue(self.tool("sync", project="hub")["isError"])  # no repository configured
+        self.board.save_github("example/hub")
+        self.board.fetch = lambda repo: ([{
+            "number": 3, "title": "Crash", "state": "closed", "state_reason": "completed", "labels": [],
+            "created": "", "updated": "", "closed": "", "url": f"https://github.com/{repo}/issues/3",
+            "author": "", "body": "", "comments": 0, "thread": []}], "test")
+        synced = self.tool("sync", project="hub")["structuredContent"]
+        self.assertEqual((synced["issues"], synced["via"], synced["repo"]), (1, "test", "example/hub"))
+        self.assertEqual(self.tool("get_issue", project="hub", id="GH-3")["structuredContent"]["status"], "closed")
+
     def test_list_issues_filters_and_stats(self):
         project = "hub"
         bundle = self.board.add_bundle("Renderer work")["id"]

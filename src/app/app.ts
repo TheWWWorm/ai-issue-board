@@ -5,6 +5,7 @@ import { TaskBoard } from './tasks/task-board';
 import { Collaboration } from './team/collaboration';
 import { Records } from './records/records';
 import { RecordSources } from './records/record-sources';
+import { GitHubSource } from './records/github-source';
 import { TaskDialog } from './tasks/task-dialog';
 
 const navigation = [
@@ -18,7 +19,7 @@ const navigation = [
 ];
 @Component({
   selector: 'app-root',
-  imports: [Icon, TaskBoard, Collaboration, Records, RecordSources, TaskDialog],
+  imports: [Icon, TaskBoard, Collaboration, Records, RecordSources, GitHubSource, TaskDialog],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

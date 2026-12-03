@@ -1,0 +1,40 @@
+.github {
+  max-width: 52rem;
+  margin-top: 2rem;
+}
+.github p {
+  overflow-wrap: anywhere;
+}
+.github label {
+  display: block;
+  font-weight: 600;
+  margin: 0.8rem 0 0.4rem;
+}
+.github input:not([type='checkbox']) {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 28rem;
+}
+.github .error {
+  background: light-dark(#ffebe5, #532e28);
+  border: 1px solid #d59884;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: light-dark(#852b18, #ffd3c4);
+}
+.github .help {
+  margin: 0.3rem 0 0;
+  font-size: 0.9em;
+}
+.github .check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-weight: normal;
+}
+.github button {
+  margin-top: 1rem;
+}
+.github button + button {
+  margin-inline-start: 0.5rem;
+}

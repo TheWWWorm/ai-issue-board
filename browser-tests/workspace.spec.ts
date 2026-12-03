@@ -763,12 +763,54 @@ test('edit and reload the project Markdown source list', async ({ host, page, re
   ];
   await editor.fill(JSON.stringify(records));
   await page.getByRole('button', { name: 'Save sources' }).click();
-  await expect(page.getByRole('status')).toHaveText('Sources saved.');
+  await expect(
+    page.getByRole('region', { name: 'Markdown sources' }).getByRole('status'),
+  ).toHaveText('Sources saved.');
   await expect(page.getByText('reviews/audit.md · Missing')).toBeVisible();
   const stored = await request.get(host + '/api/sources');
   expect((await stored.json()).records).toEqual(records);
   await page.reload();
   await expect(editor).toHaveValue(JSON.stringify(records, null, 2));
+});
+
+test('save project GitHub settings without displaying the token again', async ({
+  host,
+  page,
+  request,
+}) => {
+  await page.goto(host);
+  await page.getByRole('link', { name: 'Sources', exact: true }).click();
+  const github = page.getByRole('region', { name: 'GitHub issues' });
+  const repo = github.getByLabel('Repository (owner/name)');
+  const minutes = github.getByLabel('Refresh interval in minutes');
+  const token = github.getByLabel('Read-only token');
+  await expect(github.getByText('No token saved.')).toBeVisible();
+  await repo.fill('example/project');
+  await minutes.fill('30');
+  await token.fill('fixture_token_0123456789');
+  await github.getByRole('button', { name: 'Save GitHub settings' }).click();
+  await expect(github.getByRole('status')).toHaveText('GitHub settings saved.');
+  await expect(token).toHaveValue('');
+  const stored = await (await request.get(host + '/api/github')).json();
+  expect(stored).toEqual({ repo: 'example/project', sync_minutes: 30, token_set: true });
+  expect(JSON.stringify(await (await request.get(host + '/api/board')).json())).not.toContain(
+    'fixture_token',
+  );
+
+  await page.reload();
+  await expect(repo).toHaveValue('example/project');
+  await expect(minutes).toHaveValue('30');
+  await expect(token).toHaveValue('');
+  await expect(github.getByText('A token is saved on the host.')).toBeVisible();
+  await github.getByLabel('Remove the saved token').check();
+  await minutes.fill('');
+  await github.getByRole('button', { name: 'Save GitHub settings' }).click();
+  await expect(github.getByText('No token saved.')).toBeVisible();
+  expect(await (await request.get(host + '/api/github')).json()).toEqual({
+    repo: 'example/project',
+    sync_minutes: null,
+    token_set: false,
+  });
 });
 
 test('the workers page shows a live activity log of what an agent is doing', async ({
