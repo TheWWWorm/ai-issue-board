@@ -93,12 +93,25 @@ class Maintainer:
         if not (self.clone / ".git").exists():
             self.clone.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["git", "clone", self.args.repo, str(self.clone)], check=True, capture_output=True)
+        self.configure_push()
         self.git("fetch", "--prune", "origin")
         self.git("checkout", "-q", "-B", branch, f"origin/{self.args.base}")
         self.git("reset", "-q", "--hard", f"origin/{self.args.base}")
         self.git("clean", "-q", "-fdx", "-e", "node_modules")
         for argv in [shlex.split(c) for c in self.args.setup]:
             self.run(*argv)
+
+    def configure_push(self):
+        """Push over SSH with a key of its own (a deploy key), so publishing works without a login keychain."""
+        if self.args.push_url:
+            self.git("config", "remote.origin.pushurl", self.args.push_url)
+        if self.args.ssh_key:
+            key = Path(self.args.ssh_key).expanduser().resolve()
+            known = key.parent / "known_hosts"
+            command = f"ssh -i {shlex.quote(str(key))} -o IdentitiesOnly=yes -o BatchMode=yes"
+            if known.exists():
+                command += f" -o UserKnownHostsFile={shlex.quote(str(known))} -o StrictHostKeyChecking=yes"
+            self.git("config", "core.sshCommand", command)
 
     def ask_agent(self, task, branch):
         rules = RULES.format(repo=self.args.repo, clone=self.clone, branch=branch,
@@ -229,6 +242,8 @@ def maintain_args(actions):
     m.add_argument("--base", default="main")
     m.add_argument("--publish", choices=("main", "branch", "none"), default="none",
                    help="where passing changes go: push to base, push a branch per issue, or keep them local")
+    m.add_argument("--push-url", help="URL to push to, for example git@github.com:OWNER/REPO.git")
+    m.add_argument("--ssh-key", help="private key for pushing over SSH; known_hosts beside it pins the server")
     m.add_argument("--setup", action="append", default=[], help="command run in the clone before the agent (repeatable)")
     m.add_argument("--check", action="append", default=[], help="command that must pass before publishing (repeatable)")
     m.add_argument("--timeout", type=float, default=3600)

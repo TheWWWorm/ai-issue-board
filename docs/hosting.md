@@ -145,7 +145,16 @@ For each unclaimed issue with status New (bugs, features, tasks and issues, most
 3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main` (rebasing and re-checking once if main moved), and the host then deploys it after its own build and tests. `branch` pushes the branch for review. `none` keeps the commit in the clone.
 4. notes the outcome on the issue, sets it to **Fixed in source** when something was published, and releases the claim.
 
-An attempt that changes nothing or fails is not repeated until someone adds a note or edits the issue, for example by answering the agent's question. Commands from `--allow-from` handles are worked the same way and finished with the result. Publishing uses the Git credentials of your user account. Pushing to `main` from a boot daemon therefore needs credentials that work without a login session, such as the GitHub CLI's token.
+An attempt that changes nothing or fails is not repeated until someone adds a note or edits the issue, for example by answering the agent's question. Commands from `--allow-from` handles are worked the same way and finished with the result. Boot daemons cannot read the login keychain, so HTTPS pushes that rely on it fail there. Give the maintainer a deploy key instead. It only grants access to that one repository:
+
+```sh
+mkdir -p ~/AIBoard/keys && chmod 700 ~/AIBoard/keys
+ssh-keygen -t ed25519 -N "" -f ~/AIBoard/keys/board-dev
+gh repo deploy-key add ~/AIBoard/keys/board-dev.pub -R OWNER/REPO --allow-write -t "board-dev maintainer"
+gh api meta --jq '.ssh_keys[]' | sed 's/^/github.com /' > ~/AIBoard/keys/known_hosts
+```
+
+Then add `--push-url git@github.com:OWNER/REPO.git --ssh-key ~/AIBoard/keys/board-dev` to the worker. The maintainer fetches over HTTPS. It pushes over SSH with that key, checking GitHub's server against the pinned `known_hosts`. Revoke the key under the repository's Settings → Deploy keys.
 
 ## Letting an agent act on commands
 

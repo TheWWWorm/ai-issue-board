@@ -91,6 +91,18 @@ class MaintainerWorker(unittest.TestCase):
         self.maintain()
         self.assertEqual(sum("Working on this" in n["text"] for n in self.board.item(ident)["notes"]), attempts + 1)
 
+    def test_push_url_and_key_are_applied_to_the_clone(self):
+        key = self.clone.parent.parent / "keys" / "board-dev"
+        key.parent.mkdir(parents=True)
+        key.write_text("not a real key")
+        (key.parent / "known_hosts").write_text("")
+        self.board.add_manual("Do nothing yet", "", "feature")
+        self.maintain("--push-url", str(self.origin), "--ssh-key", str(key))
+        self.assertEqual(git(self.clone, "config", "remote.origin.pushurl"), str(self.origin))
+        command = git(self.clone, "config", "core.sshCommand")
+        self.assertIn("IdentitiesOnly=yes", command)
+        self.assertIn("StrictHostKeyChecking=yes", command)
+
     def test_local_publish_keeps_commits_in_the_clone(self):
         self.board.add_manual("Greeting is wrong", "", "bug")
         before = git(self.origin, "rev-parse", "main")
