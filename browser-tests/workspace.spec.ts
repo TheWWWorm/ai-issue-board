@@ -36,6 +36,22 @@ const test = base.extend<{ host: string }>({
   },
 });
 
+test('the board reconnects after a team poll loses its connection', async ({ host, page }) => {
+  await page.goto(host);
+  const connection = page.locator('.live');
+  await expect(connection).toHaveText('Connected');
+  await page.getByRole('button', { name: 'New issue' }).click();
+  const title = page.getByLabel('Title', { exact: true });
+  await title.fill('Keep this draft');
+
+  await page.route('**/api/team', (route) => route.abort('connectionreset'), { times: 1 });
+  await expect(connection).toHaveText('Connecting', { timeout: 10000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(connection).toHaveText('Connected', { timeout: 10000 });
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(title).toHaveValue('Keep this draft');
+});
+
 test('two clients exchange a handoff and see the same claim', async ({ host, page, browser }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

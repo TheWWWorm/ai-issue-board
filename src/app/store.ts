@@ -69,7 +69,9 @@ export class Store {
     } catch (error) {
       if (serial === this.serial) {
         this.online.set(false);
-        this.report(error);
+        // The connection indicator covers interrupted polls while the board stays usable.
+        if (!this.board() || !(error instanceof HttpErrorResponse && error.status === 0))
+          this.report(error);
       }
     } finally {
       if (serial === this.serial) this.refreshing = false;
