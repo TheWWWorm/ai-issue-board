@@ -75,6 +75,55 @@ python3.12 ~/AIBoard/bin/host.py uninstall         # removes services, keeps ~/A
 
 launchd only starts `bin/host.py` (`run`, `update`), which belongs to you and reads `config.json`. After a release passes its tests and the health check, the updater adopts that release's `deploy/host.py` as `bin/host.py` and keeps the old one as `bin/host.py.prev`. Fixes to the updater and to the server's arguments arrive with normal updates, and `sudo` is only needed once, for `enable-boot.sh`.
 
+## Private project access
+
+Enable private access before serving private project data. Keep a JSON access file outside every
+project root and the workspace directory, for example `~/AIBoard/keys/board-access.json`. Set its mode
+to `600`. Generate a separate token for each person, worker, or machine with
+`python3 -c 'import secrets; print(secrets.token_urlsafe(32))'`.
+
+```json
+{
+  "sara": {
+    "token": "<generated personal token>",
+    "kind": "human",
+    "projects": {"ai-issue-board": "write", "hub": "read"}
+  },
+  "office-codex": {
+    "token": "<generated worker token>",
+    "kind": "agent",
+    "projects": {"ai-issue-board": "write"}
+  }
+}
+```
+
+Project keys are the slugs shown in `/p/SLUG/` URLs. A missing grant denies access, `read` allows
+viewing project data, and `write` also allows changes. A `"*"` grant applies to projects without an
+explicit grant, including future projects. Project creation, workspace-wide chat and the command queue
+require a `"*": "write"` grant with write access to every project. Shared chat and commands can
+contain information from any project. Project conversations are available with the corresponding
+project grant.
+
+Set `"access_file": "~/AIBoard/keys/board-access.json"` in the managed host's `config.json` and restart
+with `python3.12 ~/AIBoard/bin/host.py restart`. For a manually started host, use
+`board.py serve --host 0.0.0.0 --access-file /path/to/board-access.json` with the usual project and
+workspace arguments. Private mode requires credentials on loopback and on the LAN. The managed host
+uses the access file in place of its shared token and trusted networks. For a manually started host,
+pass the access file by itself as the authentication configuration.
+
+People open the board in a browser and enter their personal token. Agents send
+`Authorization: Bearer TOKEN` to `/mcp`, or use `/mcp?token=TOKEN` if their client needs a URL.
+Prefer the header to keep credentials out of URL histories and logs. The assigned handle is used for
+notes, changes, claims and messages. Give supervised workers their own `BOARD_TOKEN` through the
+worker's `secrets` configuration. Workers that poll the workspace command queue need a workspace-wide
+write grant.
+
+Edit the access file and restart the host to change grants or revoke a token. The board serves HTTP
+directly. Use it over an encrypted private network or through a TLS reverse proxy that preserves the
+public Host header to protect the tokens and project data in transit.
+
+The following trusted-network and connection instructions describe the legacy shared-token setup.
+
 ## Trusted network
 
 Devices on a network you trust can skip the token:

@@ -199,10 +199,14 @@ class Host:
         return sorted(mine)
 
     def healthy(self, seconds: float = 45) -> bool:
-        port = self.config()["port"]
+        cfg = self.config()
+        port = cfg["port"]
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             try:
+                if "access_file" in cfg:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as response:
+                        return response.status == 200
                 with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/rev", timeout=5) as r1, \
                         urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r2:
                     if r1.status == 200 and r2.status == 200:
@@ -330,10 +334,13 @@ class Host:
     def serve_argv(self) -> list:
         cfg = self.config()
         argv = [cfg["python"], str(self.current / "board.py"), "--project", str(self.data / "hub"), "serve",
-                "--host", cfg["listen"], "--port", str(cfg["port"]), "--workspace", str(self.data / "workspace"),
-                "--token-file", str(self.home / "token")]
-        for network in cfg.get("allow_networks", []):
-            argv += ["--allow-network", network]
+                "--host", cfg["listen"], "--port", str(cfg["port"]), "--workspace", str(self.data / "workspace")]
+        if "access_file" in cfg:
+            argv += ["--access-file", str(Path(str(cfg["access_file"])).expanduser())]
+        else:
+            argv += ["--token-file", str(self.home / "token")]
+            for network in cfg.get("allow_networks", []):
+                argv += ["--allow-network", network]
         for project in cfg.get("projects", []):
             argv += ["--with-project", project]
         return argv

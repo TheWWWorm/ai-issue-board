@@ -1,8 +1,6 @@
 """Model Context Protocol endpoint (streamable HTTP, JSON responses) for agents on any machine.
 
-Claude Code, Codex and other MCP clients connect to POST /mcp with the host's bearer token and
-get the board, workspace chat and the command queue as tools. The worker handle comes from
-?worker=NAME in the URL, the X-Board-Worker header, or a tool's own worker argument.
+Clients connect to POST /mcp. Private workspaces bind the worker and project grants to the token.
 """
 from __future__ import annotations
 
@@ -146,9 +144,32 @@ for _name, _text, _schema in TOOLS:
     _schema["properties"]["worker"] = WORKER
 
 
+READ_PROJECT_TOOLS = {"list_issues", "get_issue", "similar_issues", "list_bundles", "list_questions", "get_question"}
+TOOL_SCHEMAS = {name: spec for name, _, spec in TOOLS}
+
+
 class Endpoint:
-    def __init__(self, workspace):
+    def __init__(self, workspace, principal=None):
         self.workspace = workspace
+        self.principal = principal
+
+    def tools(self):
+        for name, description, spec in TOOLS:
+            if self.principal:
+                if not self.principal.workspace_admin and name != "projects" and "project" not in spec["properties"]:
+                    continue
+                spec = {**spec, "properties": {key: value for key, value in spec["properties"].items() if key != "worker"}}
+            yield {"name": name, "description": description, "inputSchema": spec}
+
+    def authorize(self, name, args):
+        if not self.principal or name == "projects":
+            return
+        if "project" in TOOL_SCHEMAS[name]["properties"]:
+            project = args.get("project")
+            if not isinstance(project, str) or not self.principal.permits(project, name not in READ_PROJECT_TOOLS):
+                raise BoardError("Project access denied")
+        elif not self.principal.workspace_admin:
+            raise BoardError("Workspace access denied")
 
     def respond(self, message, default_worker):
         """One JSON-RPC message in; a response dict, or None for notifications."""
@@ -167,13 +188,15 @@ class Endpoint:
             if method == "ping":
                 return result(ident, {})
             if method == "tools/list":
-                return result(ident, {"tools": [{"name": n, "description": d, "inputSchema": s} for n, d, s in TOOLS]})
+                return result(ident, {"tools": list(self.tools())})
             if method == "tools/call":
                 name, args = params.get("name"), dict(params.get("arguments") or {})
-                if name not in {n for n, _, _ in TOOLS}:
+                if name not in TOOL_SCHEMAS:
                     return error(ident, -32602, f"Unknown tool {name}")
                 try:
-                    value = self.call(name, args, args.pop("worker", None) or default_worker)
+                    worker = args.pop("worker", None) or default_worker
+                    self.authorize(name, args)
+                    value = self.call(name, args, self.principal.worker if self.principal else worker)
                     return result(ident, {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, indent=1)}],
                                           "structuredContent": value if isinstance(value, dict) else {"result": value}})
                 except (BoardError, LookupError, ValueError, TypeError) as problem:
@@ -183,6 +206,9 @@ class Endpoint:
             return error(ident, -32603, f"Internal error: {problem}")
 
     def member(self, worker):
+        if self.principal:
+            self.workspace.chat.register(self.principal.worker, self.principal.kind)
+            return self.principal.worker
         if not worker:
             raise BoardError("Say who you are: add ?worker=HANDLE to the MCP URL or pass worker")
         worker = handle(worker)
@@ -195,7 +221,7 @@ class Endpoint:
     def call(self, name, a, worker):
         ws, commands = self.workspace, self.workspace.commands
         if name == "projects":
-            return {"projects": ws.catalog()}
+            return {"projects": ws.catalog(self.principal)}
         if name == "workers":
             return {"workers": ws.chat.snapshot()["workers"]}
         if name in QUESTION_TOOL_NAMES:

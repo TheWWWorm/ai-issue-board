@@ -8,13 +8,15 @@ export class Store {
   private http = inject(HttpClient);
   readonly board = signal<Snapshot | null>(null);
   readonly team = signal<Team>({ workers: [], messages: [] });
-  readonly directory = signal<{ current: string; projects: Project[] }>({
+  readonly directory = signal<{ current: string; projects: Project[]; actor?: string }>({
     current: '',
     projects: [],
   });
   readonly globalTeam = signal<Team>({ workers: [], messages: [] });
   readonly actor = signal(localStorage.getItem('issue-lab.worker') || '');
-  readonly joined = computed(() => this.globalTeam().workers.some((w) => w.name === this.actor()));
+  readonly joined = computed(
+    () => !!this.directory().actor || this.globalTeam().workers.some((w) => w.name === this.actor()),
+  );
   readonly error = signal('');
   readonly online = signal(false);
   readonly selected = signal<Detail | null>(null);
@@ -53,7 +55,7 @@ export class Store {
       const [rev, team, directory, globalTeam] = await Promise.all([
         this.request<{ rev: string }>('GET', 'rev'),
         this.request<Team>('GET', 'team'),
-        this.request<{ current: string; projects: Project[] }>('GET', 'workspace'),
+        this.request<{ current: string; projects: Project[]; actor?: string }>('GET', 'workspace'),
         this.request<Team>('GET', 'workspace/team'),
       ]);
       const changed = force || rev.rev !== this.board()?.rev;
@@ -61,6 +63,7 @@ export class Store {
       if (serial !== this.serial) return;
       if (board) this.board.set(board);
       this.team.set(team);
+      if (directory.actor) this.actor.set(directory.actor);
       this.directory.set(directory);
       this.globalTeam.set(globalTeam);
       this.online.set(true);

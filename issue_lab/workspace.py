@@ -60,8 +60,13 @@ class Workspace:
             others = [Path(row["root"]) for row in db.execute("SELECT root FROM projects WHERE root<>?",(str(root),))]
         return any(folder.is_relative_to(root) and path.is_relative_to(folder) for folder in [self.directory,*others])
 
-    def catalog(self):
-        projects = self.projects()
+    def contains(self, path):
+        with self.chat.connection() as db:
+            roots = [Path(row["root"]) for row in db.execute("SELECT root FROM projects")]
+        return any(path.is_relative_to(root) for root in [self.directory, *roots])
+
+    def catalog(self, principal=None):
+        projects = [p for p in self.projects() if not principal or principal.permits(p["slug"])]
         for p in projects:
             board, _ = self.resolve(p["slug"])
             revision = board.rev()

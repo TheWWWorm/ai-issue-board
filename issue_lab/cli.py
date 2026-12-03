@@ -60,7 +60,8 @@ def main(argv=None, board: Board | None = None) -> int:
     cmd.add_argument("--workspace", type=Path, help="workspace directory for projects and shared messages")
     cmd.add_argument("--with-project", action="append", type=Path, default=[], help="register another existing project directory")
     cmd.add_argument("--port", type=int, default=8791)
-    cmd.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 shares it on the network and needs --token-file")
+    cmd.add_argument("--host", default="127.0.0.1", help="address to listen on; 0.0.0.0 shares it on the network; use --access-file for private projects")
+    cmd.add_argument("--access-file", type=Path, help="JSON file with named credentials and project grants")
     cmd.add_argument("--token-file", type=Path, help="file holding the shared access token for network clients")
     cmd.add_argument("--allow-network", action="append", default=[], metavar="CIDR",
                      help="let devices on this network in without the token, for example 192.168.0.0/24 (repeatable)")
@@ -206,7 +207,7 @@ def run(board: Board | RemoteBoard, args) -> int:
         return run_team(args)
     if args.command == "serve":
         token = args.token_file.read_text(encoding="utf-8").strip() if args.token_file else None
-        serve(board, args.port, args.sync_minutes, not args.no_sync, args.workspace, args.with_project, args.host, token, args.allow_network)
+        serve(board, args.port, args.sync_minutes, not args.no_sync, args.workspace, args.with_project, args.host, token, args.allow_network, args.access_file)
     elif args.command == "sync":
         result = board.sync()
         print(f"{result['issues']} GitHub issues at {result['at']} (via {result['via']})")

@@ -1,4 +1,4 @@
-"""HTTP API and web application: loopback by default, or the local network with a shared token."""
+"""HTTP API and web application for local and network workspaces."""
 from __future__ import annotations
 
 import base64
@@ -15,6 +15,7 @@ import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from .access import Access
 from .boardlib import ATTACHMENT_TEXT_SUFFIXES, MAX_FILE, Board, BoardError, HERE, IMAGE_TYPES, MAX_IMAGE, SECRET_NAMES, TEXT_SUFFIXES
 from .boardlib import STATUSES, canon_status
 from .team import Conflict, handle
@@ -62,7 +63,8 @@ document.getElementById('f').addEventListener('submit', async (event) => {
   event.preventDefault();
   const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
     body: JSON.stringify({token: document.getElementById('t').value})});
-  if (r.ok) location.replace(new URLSearchParams(location.search).get('next') || '/');
+  const next = new URL(new URLSearchParams(location.search).get('next') || '/', location.href);
+  if (r.ok) location.replace(next.origin === location.origin ? next.href : '/');
   else document.getElementById('e').textContent = 'That token was not accepted.';
 });
 </script>"""
@@ -74,6 +76,8 @@ class Handler(BaseHTTPRequestHandler):
     hosts: set[str]
     token: str | None = None
     networks: tuple = ()
+    access: Access | None = None
+    principal = None
     server_version = "IssueBoard/1"
 
     def log_message(self, *args):  # quiet: the board is a background tool
@@ -85,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
         if disposition:
             self.send_header("Content-Disposition", disposition)
         self.end_headers()
@@ -117,10 +122,12 @@ class Handler(BaseHTTPRequestHandler):
         # On a network host this machine's own .local name resolves to 127.0.0.1 too.
         return self.headers.get("Host", "") in self.hosts or (bool(self.token or self.networks) and self.safe_host())
 
-    def presented_token(self) -> str:
+    def presented_token(self, query_token="") -> str:
         auth = self.headers.get("Authorization", "")
         if auth.lower().startswith("bearer "):
             return auth[7:].strip()
+        if query_token:
+            return query_token
         for part in self.headers.get("Cookie", "").split(";"):
             name, _, value = part.strip().partition("=")
             if name == COOKIE:
@@ -141,14 +148,19 @@ class Handler(BaseHTTPRequestHandler):
         return bool(self.token) and hmac.compare_digest(self.presented_token().encode(), self.token.encode())
 
     def allowed(self, write: bool) -> bool:
-        """Refuse other hosts (DNS rebinding), cross-site writes and, on the network, missing tokens."""
+        """Check host and origin before handling JSON writes."""
         host = self.headers.get("Host", "")
-        if not (self.token or self.networks) and host not in self.hosts:
+        if not (self.access or self.token or self.networks) and host not in self.hosts:
             return False
         origin = self.headers.get("Origin")
-        if origin and urllib.parse.urlsplit(origin).netloc != host:
+        fetch_site = self.headers.get("Sec-Fetch-Site")
+        if origin is not None and origin != f"http://{host}":
+            # Browsers on HTTPS reverse proxies can attest to the full public origin.
+            if fetch_site != "same-origin" or origin != f"https://{host}":
+                return False
+        if write and fetch_site not in (None, "same-origin", "none"):
             return False
-        return not write or self.headers.get("Content-Type", "").startswith("application/json")
+        return not write or self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() == "application/json"
 
     def payload(self, limit: int = 1_000_000) -> dict:
         size = int(self.headers.get("Content-Length") or 0)
@@ -160,9 +172,10 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def handle_request(self, method: str) -> None:
-        url = urllib.parse.urlsplit(self.path)
-        parts = [urllib.parse.unquote(part) for part in url.path.strip("/").split("/") if part]
         try:
+            url = urllib.parse.urlsplit(self.path)
+            parts = [urllib.parse.unquote(part) for part in url.path.strip("/").split("/") if part]
+            query = urllib.parse.parse_qs(url.query)
             if not self.allowed(write=method != "GET"):
                 return self.json({"error": "request refused"}, 403)
             if parts == ["login"] and method == "GET":
@@ -171,15 +184,20 @@ class Handler(BaseHTTPRequestHandler):
                 return self.login()
             if method == "GET" and parts in (["connect"], ["setup.md"]):
                 return self.setup_page(parts[0])
-            if not self.authorized():
-                if method == "GET" and parts[:1] != ["api"] and "api" not in parts[2:3]:
-                    self.send_response(303)
-                    self.send_header("Location", "/login?next=" + urllib.parse.quote(self.path, safe=""))
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
+            if self.access and method == "GET" and parts == ["health"] and self.local():
+                ready = (DIST / "index.html").is_file()
+                return self.json({"ok": ready}, 200 if ready else 503)
+            if self.access:
+                query_token = query.get("token", [""])[0] if parts == ["mcp"] and method == "POST" else ""
+                bearer = self.headers.get("Authorization", "").lower().startswith("bearer ")
+                self.principal = self.access.authenticate(self.presented_token(query_token))
+                if self.principal and method != "GET" and not (bearer or query_token or self.headers.get("Origin")):
+                    return self.json({"error": "browser writes require a same-origin request"}, 403)
+            if not (self.principal if self.access else self.authorized()):
+                if method == "GET" and parts not in (["mcp"], ["health"]) and parts[:1] != ["api"] and "api" not in parts[2:3]:
+                    return self.redirect(303, "/login?next=" + urllib.parse.quote(self.path, safe=""))
                 return self.json({"error": "an access token is required"}, 401)
-            result = self.route(method, parts, urllib.parse.parse_qs(url.query))
+            result = self.route(method, parts, query)
             if result is not None:
                 self.json(result)
         except Conflict as error:
@@ -194,15 +212,19 @@ class Handler(BaseHTTPRequestHandler):
     def setup_page(self, page: str) -> None:
         """Public: connection steps hold addresses, never the token."""
         on_host = self.local()
-        needs_token = not (on_host or self.trusted_network())
-        where = places(self.server.server_address[1], bool(self.token or self.networks), on_host)
+        needs_token = bool(self.access) or not (on_host or self.trusted_network())
+        where = places(self.server.server_address[1], bool(self.access or self.token or self.networks), on_host)
         if page == "setup.md":
-            return self.reply(200, setup_markdown(where, needs_token).encode("utf-8"), "text/markdown; charset=utf-8")
-        return self.reply(200, connect_page(where, needs_token).encode("utf-8"), "text/html; charset=utf-8")
+            return self.reply(200, setup_markdown(where, needs_token, private=bool(self.access)).encode("utf-8"), "text/markdown; charset=utf-8")
+        return self.reply(200, connect_page(where, needs_token, private=bool(self.access)).encode("utf-8"), "text/html; charset=utf-8")
 
     def login(self) -> None:
         offered = str(self.payload().get("token", ""))
-        if not self.token or not hmac.compare_digest(offered.encode(), self.token.encode()):
+        principal = self.access.authenticate(offered) if self.access else None
+        valid = principal.kind == "human" if principal else (
+            not self.access and self.token and hmac.compare_digest(offered.encode(), self.token.encode())
+        )
+        if not valid:
             time.sleep(1)  # slow down guessing
             return self.json({"error": "token not accepted"}, 401)
         body = b'{"ok": true}'
@@ -210,7 +232,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Set-Cookie", f"{COOKIE}={urllib.parse.quote(self.token, safe='')}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict")
+        secure = "; Secure" if self.headers.get("Origin", "").startswith("https://") else ""
+        value = urllib.parse.quote(offered, safe="")
+        self.send_header("Set-Cookie", f"{COOKIE}={value}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict{secure}")
         self.end_headers()
         self.wfile.write(body)
 
@@ -230,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, 400)
         worker = query.get("worker", [""])[0] or self.headers.get("X-Board-Worker", "")
-        endpoint = Endpoint(self.workspace)
+        endpoint = Endpoint(self.workspace, self.principal)
         if isinstance(message, list):
             answers = [a for a in (endpoint.respond(m, worker) for m in message) if a is not None]
         else:
@@ -242,6 +266,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         return self.json(answers)
 
+    def redirect(self, status, location):
+        self.send_response(status)
+        self.send_header("Location", location)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def route(self, method: str, parts: list[str], query: dict):
         if parts == ["mcp"]:
             return self.mcp(method, query)
@@ -252,31 +283,47 @@ class Handler(BaseHTTPRequestHandler):
                 raise BoardError("Missing project")
             key = parts[1]
             parts = parts[2:]
-            if not parts and not urllib.parse.urlsplit(self.path).path.endswith("/"):
-                self.send_response(308)
-                self.send_header("Location", "/p/" + urllib.parse.quote(key, safe="") + "/" + ("?" + urllib.parse.urlsplit(self.path).query if query else ""))
-                self.end_headers()
-                return
+        principal = self.principal
+        if not self.scoped and method == "GET" and parts == ["api", "workspace"]:
+            return self.catalog(key)
+        if principal and not principal.permits(key, write=method != "GET"):
+            if not self.scoped and method == "GET" and not parts:
+                first = next((p["slug"] for p in self.workspace.projects() if principal.permits(p["slug"])), None)
+                if first:
+                    search = urllib.parse.urlsplit(self.path).query
+                    return self.redirect(303, f"/p/{first}/" + ("?" + search if search else ""))
+            return self.json({"error": "project access denied"}, 403)
+        if self.scoped and not parts and not urllib.parse.urlsplit(self.path).path.endswith("/"):
+            suffix = "?" + urllib.parse.urlsplit(self.path).query if query else ""
+            return self.redirect(308, "/p/" + urllib.parse.quote(key, safe="") + "/" + suffix)
         self.board, self.team = self.workspace.resolve(key)
         board = self.board
         if parts[:2] == ["api", "workspace"]:
             action = parts[2:]
             if not action and method == "GET":
-                return {"current": key, "projects": self.workspace.catalog()}
+                return self.catalog(key)
+            if principal and not principal.workspace_admin:
+                # The board polls this alongside project data. Shared chat can contain
+                # arbitrary project data, so scoped credentials receive no shared content.
+                if action == ["team"] and method == "GET":
+                    return {"workers": [], "messages": []}
+                return self.json({"error": "workspace access denied"}, 403)
             if action == ["projects"] and method == "POST":
                 data = self.payload()
                 return self.workspace.create(data.get("name"), data.get("prefix","TASK"))
             if action[:1] == ["commands"]:
-                return self.workspace.commands.route(method, action[1:], query, self.payload)
+                return self.workspace.commands.route(method, action[1:], query, self.team_payload)
             if action in (["team"], ["team","messages"], ["team","join"]):
-                return self.workspace.conversation(method, action[1:], query, self.payload)
+                return self.workspace.conversation(method, action[1:], query, self.team_payload)
             return self.json({"error":"Unknown workspace operation"},404)
         if parts[:2] == ["api", "team"]:
             if method == "POST":
-                body = self.payload()
+                body = self.team_payload()
                 worker = handle(body.get("worker"))
                 if parts[2:] == ["join"]:
                     self.workspace.chat.register(worker,body.get("kind","agent"))
+                elif principal:
+                    self.team.register(worker, principal.kind)
                 else:
                     self.workspace.admit(self.team, worker)
                 return self.team.route(method, parts[2:], query, lambda: body)
@@ -350,7 +397,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = self.payload()
                 item = board.add_manual(body.get("title", ""), body.get("body", ""), body.get("type", "task"),
                                         body.get("area", ""), priority=body.get("priority"), bundle=body.get("bundle"),
-                                        images=body.get("images"), by=body.get("by", ""))
+                                        images=body.get("images"), by=self.actor(body.get("by", "")))
                 return board.light(item)
             if len(rest) == 1:
                 return self.json({"error": "not found"}, 404)
@@ -360,7 +407,7 @@ class Handler(BaseHTTPRequestHandler):
             if method == "PATCH" and len(rest) == 2:
                 fields = self.payload()
                 fields.pop("actor", None)
-                return self.full(board.set_item(ident, actor=self.headers.get("X-Board-Worker", "board"), **fields))
+                return self.full(board.set_item(ident, actor=self.actor(self.headers.get("X-Board-Worker", "board")), **fields))
             if method == "DELETE" and len(rest) == 2:
                 board.delete_item(ident)
                 return {"deleted": ident}
@@ -371,10 +418,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.full(board.remove_link(ident, int(rest[3])))
             if method == "POST" and rest[2:] == ["notes"]:
                 body = self.payload()
-                return self.full(board.add_note(ident, body.get("text", ""), body.get("by", ""), body.get("images")))
+                return self.full(board.add_note(ident, body.get("text", ""), self.actor(body.get("by", "")), body.get("images")))
             if method == "POST" and rest[2:] == ["images"]:
                 body = self.payload()
-                return self.full(board.add_images(ident, body.get("files", []), body.get("by", "")))
+                return self.full(board.add_images(ident, body.get("files", []), self.actor(body.get("by", ""))))
             if method == "DELETE" and rest[2:3] == ["images"] and len(rest) == 4:
                 return self.full(board.remove_image(ident, int(rest[3])))
         if rest[:1] == ["questions"]:
@@ -383,16 +430,16 @@ class Handler(BaseHTTPRequestHandler):
             if method == "POST" and len(rest) == 1:
                 body = self.payload()
                 return board.ask(body.get("title", ""), body.get("context", ""), body.get("items", []),
-                                 body.get("links", []), body.get("options", []), body.get("by", ""),
+                                 body.get("links", []), body.get("options", []), self.actor(body.get("by", "")),
                                  body.get("images", []))
             if method == "GET" and len(rest) == 2:
                 return board.question(rest[1])
             if method == "POST" and rest[2:] == ["replies"]:
                 body = self.payload()
-                role = body.get("role", "owner")
+                role = {"human": "owner", "agent": "agent"}[principal.kind] if principal else body.get("role", "owner")
                 if role not in ("owner", "agent"):
                     raise BoardError("Question reply role must be owner or agent")
-                return board.reply_question(rest[1], body.get("text", ""), role, body.get("by", "") or role,
+                return board.reply_question(rest[1], body.get("text", ""), role, self.actor(body.get("by", "") or role),
                                             body.get("images", []), asks=bool(body.get("asks", True)))
             if method == "PATCH" and len(rest) == 2:
                 body = self.payload()
@@ -411,6 +458,24 @@ class Handler(BaseHTTPRequestHandler):
                 board.delete_bundle(rest[1])
                 return {"deleted": rest[1]}
         return self.json({"error": "not found"}, 404)
+
+    def catalog(self, key):
+        projects = self.workspace.catalog(self.principal)
+        if self.principal and not self.principal.permits(key):
+            key = projects[0]["slug"] if projects else ""
+        result = {"current": key, "projects": projects}
+        if self.principal:
+            result["actor"] = self.principal.worker
+        return result
+
+    def actor(self, fallback):
+        return self.principal.worker if self.principal else fallback
+
+    def team_payload(self):
+        body = self.payload()
+        if self.principal:
+            body.update(worker=self.principal.worker, kind=self.principal.kind)
+        return body
 
     def full(self, item: dict) -> dict:
         return {**item, "similar": self.board.similar(item["id"])}
@@ -466,20 +531,23 @@ def loopback(host: str) -> bool:
 
 
 def make_server(board: Board, port: int = 8791, workspace=None, additional=(), host: str = "127.0.0.1",
-                token: str | None = None, networks=()) -> ThreadingHTTPServer:
-    """Bound to this machine by default. A network address needs a token or trusted networks.
-    Port 0 picks a free port (tests)."""
+                token: str | None = None, networks=(), access=None) -> ThreadingHTTPServer:
+    """Bind to loopback by default. Network listeners require an access configuration."""
     try:
         networks = tuple(ipaddress.ip_network(n, strict=False) for n in networks)
     except ValueError as error:
         raise BoardError(f"Invalid network: {error}") from error
     if any(n.prefixlen == 0 for n in networks):
         raise BoardError("Trust a specific network such as 192.168.0.0/24, not every address")
-    if not loopback(host) and not token and not networks:
-        raise BoardError("Serving beyond this machine needs an access token (--token-file) or --allow-network")
+    if access is not None and (token or networks):
+        raise BoardError("Private access cannot be combined with shared tokens or trusted networks")
+    if not loopback(host) and not token and not networks and access is None:
+        raise BoardError("Serving beyond this machine needs --access-file, --token-file or --allow-network")
     if token is not None and len(token) < 16:
         raise BoardError("Use an access token of at least 16 characters")
-    attrs = {"workspace": Workspace(board, workspace, additional), "token": token, "networks": networks}
+    policy = Access(access) if access is not None else None
+    attrs = {"workspace": Workspace(board, workspace, additional), "token": token, "networks": networks,
+             "access": policy}
     server = ThreadingHTTPServer((host, port), type("BoardHandler", (Handler,), attrs))
     server.daemon_threads = True
     actual = server.server_address[1]
@@ -488,8 +556,16 @@ def make_server(board: Board, port: int = 8791, workspace=None, additional=(), h
 
 
 def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=None, additional=(),
-          host: str = "127.0.0.1", token: str | None = None, networks=()) -> None:
-    server = make_server(board, port, workspace, additional, host, token, networks)
+          host: str = "127.0.0.1", token: str | None = None, networks=(), access_file=None) -> None:
+    access = None
+    if access_file is not None:
+        try:
+            access = json.loads(access_file.read_text(encoding="utf-8"))
+            if access is None:
+                raise BoardError("Access configuration must map worker handles to credentials")
+        except ValueError as error:
+            raise BoardError("Invalid access configuration JSON") from error
+    server = make_server(board, port, workspace, additional, host, token, networks, access)
 
     def keep_synced(refresh):
         first = True
@@ -505,6 +581,9 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
             time.sleep(minutes * 60)
 
     registry = server.RequestHandlerClass.workspace
+    if access_file is not None and registry.contains(access_file.resolve()):
+        server.server_close()
+        raise BoardError("Keep the access file outside all project roots and the workspace directory")
     for project in registry.projects():
         project_board, _ = registry.resolve(project["slug"])
         if project_board.config().get("github", {}).get("repo"):
@@ -512,7 +591,9 @@ def serve(board: Board, port: int, minutes: float, sync_first: bool, workspace=N
         if project_board.config().get("record_checkout"):
             threading.Thread(target=keep_synced, args=(project_board.refresh_records,), daemon=True).start()
     print(f"Issue board: http://127.0.0.1:{server.server_address[1]}/  (Ctrl+C stops it)", flush=True)
-    if not loopback(host):
+    if access:
+        print("Private workspace: named credentials required", flush=True)
+    elif not loopback(host):
         trusted = ", ".join(map(str, server.RequestHandlerClass.networks))
         print(f"Network: listening on {host}:{server.server_address[1]}; "
               + (f"open to {trusted} by IP or .local name; " if trusted else "") + "others need the access token", flush=True)
