@@ -12,13 +12,54 @@
   tabindex="0"
   [attr.aria-label]="'Activity of ' + worker()"
 >
-  @for (line of lines(); track line.id; let i = $index) {
-    @if (heading(i); as item) {
-      <button type="button" class="item" (click)="store.open(item)">{{ item }}</button>
+  @for (row of rows(); track row.id) {
+    @if (row.heading) {
+      <button type="button" class="item" (click)="store.open(row.heading)">
+        {{ row.heading }}
+      </button>
     }
-    <div class="line">
-      <time [attr.datetime]="local(line.at)">{{ local(line.at) | date: 'HH:mm:ss' }}</time>
-      <span class="text">{{ line.text }}</span>
+    <div class="entry" [class]="'kind-' + row.kind">
+      <span class="marker" aria-hidden="true">{{
+        row.kind === 'tool' || row.kind === 'text' ? '●' : row.kind === 'step' ? '·' : '⎿'
+      }}</span>
+      <div class="content">
+        @switch (row.kind) {
+          @case ('tool') {
+            <span class="call"
+              ><strong>{{ row.name }}</strong>
+              @if (row.args) {
+                <span class="args">({{ row.args }})</span>
+              }
+            </span>
+          }
+          @case ('error') {
+            <span class="sr-only">Error: </span><span class="text">{{ row.text }}</span>
+          }
+          @default {
+            <span class="text">{{ row.text }}</span>
+          }
+        }
+        @if (row.shown.length) {
+          <div class="output" [class.diff]="row.diff">
+            @for (text of row.shown; track $index) {
+              <div [class]="lineClass(row, text)">{{ text || ' ' }}</div>
+            }
+            @if (row.hidden.length) {
+              <details>
+                <summary>
+                  … +{{ row.hidden.length }} {{ row.hidden.length === 1 ? 'line' : 'lines' }}
+                </summary>
+                @for (text of row.hidden; track $index) {
+                  <div [class]="lineClass(row, text)">{{ text || ' ' }}</div>
+                }
+              </details>
+            }
+          </div>
+        }
+      </div>
+      @if (row.kind !== 'result' && row.kind !== 'error') {
+        <time [attr.datetime]="local(row.at)">{{ local(row.at) | date: 'HH:mm:ss' }}</time>
+      }
     </div>
   } @empty {
     <p class="muted">{{ loaded() ? 'Nothing reported yet.' : 'Loading…' }}</p>

@@ -210,12 +210,12 @@ To use Claude Code as the agent, create a long-lived token with `claude setup-to
 
 ```json
 {"worker": "board-dev", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": "~/AIBoard/keys/claude-token"},
- "args": ["maintain", "--exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(git diff:*)','Bash(git status)'", "…"]}
+ "args": ["maintain", "--exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep,'Bash(npm test)','Bash(npm run build)','Bash(npm run test:browser)','Bash(npx playwright test:*)','Bash(git diff:*)','Bash(git status)'", "…"]}
 ```
 
 `CLAUDE_CONFIG_DIR` and `--strict-mcp-config` keep the worker apart from your own Claude Code setup. Without them it would load your user `CLAUDE.md`, settings and MCP servers, including your own `aiboard` connection under your handle.
 
-Claude Code has no OS sandbox. Its permission rules let it edit files in the clone and run only the listed commands. Everything else, including `git commit` and `git push`, is denied in headless mode.
+Claude Code has no OS sandbox. Its permission rules let it edit files in the clone, run read-only commands such as `cat`, `grep` or `git log`, and run the listed commands. Everything else, including `git commit` and `git push`, is denied in headless mode.
 
 An attempt that changes nothing or fails is not repeated until someone adds a note or edits the issue, for example by answering the agent's question. Commands from `--allow-from` handles are worked the same way and finished with the result. Boot daemons cannot read the login keychain, so HTTPS pushes that rely on it fail there. Give the maintainer a deploy key instead. It only grants access to that one repository:
 

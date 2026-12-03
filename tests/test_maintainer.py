@@ -29,10 +29,15 @@ def emit(event):
     print(json.dumps(event), flush=True)
 emit({"type": "system", "subtype": "init", "model": "test-model"})
 emit({"type": "assistant", "message": {"content": [{"type": "text", "text": "Looking at the greeting."},
-      {"type": "tool_use", "name": "Read", "input": {"file_path": root + "/README.md"}}]}})
-emit({"type": "user", "message": {"content": [{"type": "tool_result", "is_error": True, "content": "no such tool"}]}})
+      {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": root + "/README.md"}}]}})
+emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "1\\thello\\n2\\t"}]}})
+emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "npm run lint"}}]}})
+emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "is_error": True, "content": "not allowed\\nask first"}]}})
 pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
-emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": "Write", "input": {"file_path": root + "/CHANGELOG.md"}}]}})
+pathlib.Path("README.md").write_text("hello again\\n")
+emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t3", "name": "Edit",
+      "input": {"file_path": root + "/CHANGELOG.md", "old_string": "old", "new_string": "fixed"}}]}})
+emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3", "content": "ok"}]}})
 emit({"type": "result", "subtype": "success", "num_turns": 3, "duration_ms": 65000, "result": "Fix the greeting\\n\\nChanged CHANGELOG.md."})
 """
 
@@ -144,10 +149,15 @@ class LiveActivity(Fixture):
         self.assertEqual(code, 0, err)
         lines = self.activity()
         texts = [line["text"] for line in lines]
-        for expected in (f"Picked up {ident}: Greeting is wrong", "Agent started (test-model)", "Says: Looking at the greeting.",
-                         "Read README.md", "  ↳ failed: no such tool", "Write CHANGELOG.md",
-                         "Agent finished after 3 turns, 1 min 5 s", "All checks passed"):
-            self.assertIn(expected, texts)
+        entries = [(line["kind"], line["text"], line["body"]) for line in lines]
+        for expected in (("step", f"Picked up {ident}: Greeting is wrong", ""), ("step", "Agent started (test-model)", ""),
+                         ("text", "Looking at the greeting.", ""), ("tool", "Read(README.md)", ""),
+                         ("result", "Read 2 lines", ""), ("tool", "Bash(npm run lint)", ""),
+                         ("error", "not allowed", "ask first"), ("tool", "Update(CHANGELOG.md)", ""),
+                         ("result", "Updated CHANGELOG.md with 1 addition and 1 removal", "-old\n+fixed"),
+                         ("step", "Agent finished after 3 turns, 1 min 5 s", ""), ("result", "Passed in 0 s", ""),
+                         ("step", "All checks passed", ""), ("step", "Committing 2 changed file(s): README.md, CHANGELOG.md", "")):
+            self.assertIn(expected, entries)
         self.assertTrue(any(t.startswith(f"{ident}: Done: pushed") for t in texts), texts)
         self.assertTrue(all(line["item"] == ident for line in lines if line["text"] != "Waiting for new issues or commands"))
         # The summary comes from the result event, not from the raw JSON.
@@ -157,9 +167,9 @@ class LiveActivity(Fixture):
     def test_failing_check_output_is_reported(self):
         self.board.add_manual("Greeting is wrong", "", "bug")
         self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "print(\'2 tests failed\'); raise SystemExit(1)"')
-        texts = "\n".join(line["text"] for line in self.activity())
-        self.assertIn("failed with exit 1", texts)
-        self.assertIn("2 tests failed", texts)
+        failed = [line for line in self.activity() if line["kind"] == "error"]
+        self.assertIn("Failed with exit 1", failed[0]["text"])
+        self.assertIn("2 tests failed", failed[0]["body"])
 
 
 class StoppingSafely(Fixture):

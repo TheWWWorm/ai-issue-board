@@ -9,7 +9,9 @@ import sqlite3
 from .boardlib import BoardError, Conflict, utc_now
 
 
-ACTIVITY_LINE = 2000   # characters kept per activity line
+ACTIVITY_LINE = 4000   # characters kept per activity line
+ACTIVITY_BODY = 20000  # characters kept of a line's attached output (command output, diff)
+ACTIVITY_KINDS = ("step", "text", "tool", "result", "error")
 ACTIVITY_KEEP = 3000   # lines kept per worker
 ACTIVITY_PAGE = 500    # lines returned per request
 
@@ -44,6 +46,10 @@ class Team:
             db.execute("BEGIN IMMEDIATE")
             if "images" not in {row["name"] for row in db.execute("PRAGMA table_info(messages)")}:
                 db.execute("ALTER TABLE messages ADD COLUMN images TEXT NOT NULL DEFAULT '[]'")
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(activity)")}
+            if "kind" not in columns:
+                db.execute("ALTER TABLE activity ADD COLUMN kind TEXT NOT NULL DEFAULT 'step'")
+                db.execute("ALTER TABLE activity ADD COLUMN body TEXT NOT NULL DEFAULT ''")
 
     @staticmethod
     def message(row):
@@ -153,13 +159,15 @@ class Team:
     @staticmethod
     def latest_step(db, worker):
         """The worker's newest line; an indented result line ("↳ passed") is joined to the step it belongs to."""
-        rows = [dict(r) for r in db.execute("SELECT id, item, text, at FROM activity WHERE worker=? ORDER BY id DESC LIMIT 20",
+        rows = [dict(r) for r in db.execute("SELECT id, item, kind, text, at FROM activity WHERE worker=? ORDER BY id DESC LIMIT 20",
                                             (worker,))]
         if not rows:
             return None
+        def outcome(row):
+            return row["kind"] in ("result", "error") or row["text"][:1].isspace()
         latest = rows[0]
-        if latest["text"][:1].isspace():
-            step = next((r for r in rows[1:] if not r["text"][:1].isspace()), None)
+        if outcome(latest):
+            step = next((r for r in rows[1:] if not outcome(r)), None)
             if step:
                 latest["text"] = step["text"] + " " + latest["text"].strip()
         return latest
@@ -181,9 +189,20 @@ class Team:
     def record(self, author, body):
         """Append progress lines a worker reports while it works (what it reads, edits, runs and publishes)."""
         lines = body.get("lines", [body.get("text", "")])
-        if not isinstance(lines, list) or not 0 < len(lines) <= 200 or not all(isinstance(t, str) for t in lines):
+        if not isinstance(lines, list) or not 0 < len(lines) <= 200:
             raise BoardError("Send 1 to 200 activity lines")
-        lines = [t.rstrip()[:ACTIVITY_LINE] for t in lines if t.strip()]
+        entries = []
+        for line in lines:
+            # A line is plain text, or {kind, text, body} with body holding output such as a diff.
+            line = {"text": line} if isinstance(line, str) else line
+            if not isinstance(line, dict) or not isinstance(line.get("text", ""), str) or not isinstance(line.get("body", ""), str):
+                raise BoardError("Activity lines are text or objects with kind, text and body")
+            kind = line.get("kind") or "step"
+            if kind not in ACTIVITY_KINDS:
+                raise BoardError("Activity kind must be one of " + ", ".join(ACTIVITY_KINDS))
+            text, extra = line.get("text", "").rstrip()[:ACTIVITY_LINE], line.get("body", "").rstrip()[:ACTIVITY_BODY]
+            if text.strip() or extra.strip():
+                entries.append((kind, text, extra))
         item = body.get("item", "") or ""
         if item:
             self.board.item(item)
@@ -191,12 +210,12 @@ class Team:
         with self.connection() as db:
             if not db.execute("UPDATE workers SET seen=? WHERE name=?", (now, author)).rowcount:
                 raise BoardError("Join this project with a worker handle first")
-            db.executemany("INSERT INTO activity(worker, item, text, at) VALUES(?,?,?,?)",
-                           [(author, item, text, now) for text in lines])
+            db.executemany("INSERT INTO activity(worker, item, kind, text, body, at) VALUES(?,?,?,?,?,?)",
+                           [(author, item, kind, text, extra, now) for kind, text, extra in entries])
             db.execute("""DELETE FROM activity WHERE worker=? AND id <= (SELECT id FROM activity WHERE worker=?
                           ORDER BY id DESC LIMIT 1 OFFSET ?)""", (author, author, ACTIVITY_KEEP))
             last = db.execute("SELECT max(id) FROM activity WHERE worker=?", (author,)).fetchone()[0]
-        return {"worker": author, "added": len(lines), "last": last or 0}
+        return {"worker": author, "added": len(entries), "last": last or 0}
 
     def route(self, method, parts, query, payload):
         if method == "GET" and not parts:

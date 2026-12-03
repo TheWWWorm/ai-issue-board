@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from .activity import AgentOutput, Reporter, clip
+from .activity import AgentOutput, Reporter, clip, entry
 from .boardlib import BoardError
 
 RULES = """Rules for this task:
@@ -79,9 +79,9 @@ class Maintainer:
             took = f"{time.monotonic() - started:.0f} s"
             if done.returncode:
                 tail = [line for line in (done.stdout + done.stderr).splitlines() if line.strip()][-15:]
-                self.say(f"  ↳ failed with exit {done.returncode} after {took}:\n" + "\n".join("    " + clip(t, 300) for t in tail))
+                self.say(entry("error", f"Failed with exit {done.returncode} after {took}", "\n".join(tail)))
             else:
-                self.say(f"  ↳ passed in {took}")
+                self.say(entry("result", f"Passed in {took}"))
         if check and done.returncode:
             raise RuntimeError(f"{' '.join(map(str, argv[:3]))} failed:\n{(done.stdout + done.stderr)[-3000:]}")
         return done
@@ -190,7 +190,7 @@ class Maintainer:
             return None
         subject = next((line.strip("# *`").strip() for line in summary.splitlines() if line.strip()), "")[:72] or f"Resolve {ident}"
         changed = self.git("status", "--porcelain").splitlines()
-        self.say(f"Committing {len(changed)} changed file(s): " + clip(", ".join(line[3:] for line in changed), 400))
+        self.say(f"Committing {len(changed)} changed file(s): " + clip(", ".join(line.split(None, 1)[-1] for line in changed), 400))
         self.git("add", "-A")
         self.git("commit", "-q", "-m", subject, "-m", f"{ident}: {title}\n\nWorked by {self.args.worker} through AI Issue Board.")
         for argv in self.checks:

@@ -72,6 +72,16 @@ class SharedHost(unittest.TestCase):
         self.assertEqual(doing["editor"]["text"], "Reviewing")
         self.assertEqual(self.call("team/activity", {"worker": "agent", "item": "NOPE-1", "text": "x"})[0], 400)
         self.assertEqual(self.call("team/activity", {"worker": "agent", "lines": "not a list"})[0], 400)
+        self.assertEqual(self.call("team/activity", {"worker": "agent", "lines": [{"kind": "shout", "text": "x"}]})[0], 400)
+
+    def test_activity_lines_carry_a_kind_and_attached_output(self):
+        self.call("team/activity", {"worker": "agent", "lines": [
+            {"kind": "tool", "text": "Update(src/a.css)"},
+            {"kind": "result", "text": "Updated src/a.css with 1 addition and 1 removal", "body": "- a\n+ b"}]})
+        lines = self.call("team/activity?worker=agent")[1]
+        self.assertEqual([(l["kind"], l["body"]) for l in lines], [("tool", ""), ("result", "- a\n+ b")])
+        doing = {w["name"]: w["doing"] for w in self.call("team")[1]["workers"]}
+        self.assertEqual(doing["agent"]["text"], "Update(src/a.css) Updated src/a.css with 1 addition and 1 removal")
 
     def test_activity_keeps_only_the_latest_lines(self):
         import issue_lab.team as team_module

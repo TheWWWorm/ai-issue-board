@@ -820,7 +820,7 @@ test('the workers page shows a live activity log of what an agent is doing', asy
   test.slow(); // waits for two-second activity polls
   await page.goto(host);
   const api = new URL('api/', page.url()).href;
-  const report = (lines: string[]) =>
+  const report = (lines: (string | { kind: string; text: string; body?: string })[]) =>
     page.request.post(api + 'team/activity', { data: { worker: 'builder', lines } });
   await page.request.post(api + 'team/join', { data: { worker: 'builder', kind: 'agent' } });
   expect((await report(['Read src/app/app.ts', 'Run: npm test'])).ok()).toBe(true);
@@ -835,8 +835,22 @@ test('the workers page shows a live activity log of what an agent is doing', asy
   );
   const log = card.getByRole('log', { name: 'Activity of builder' });
   await expect(log.getByText('Read src/app/app.ts')).toBeVisible();
-  await report(['  ↳ passed in 12 s']);
-  await expect(log.getByText('↳ passed in 12 s')).toBeVisible({ timeout: 20000 });
+  await report([
+    { kind: 'tool', text: 'Update(src/app/app.css)' },
+    {
+      kind: 'result',
+      text: 'Updated src/app/app.css with 1 addition and 1 removal',
+      body: '-a {}\n+b {}',
+    },
+    { kind: 'result', text: '> tests', body: ['1', '2', '3', '4', '5', '6'].join('\n') },
+  ]);
+  await expect(log.getByText('Update', { exact: true })).toBeVisible({ timeout: 20000 });
+  await expect(log.getByText('(src/app/app.css)')).toBeVisible();
+  await expect(log.getByText('+b {}')).toHaveClass('add');
+  await expect(log.getByText('-a {}')).toHaveClass('del');
+  await expect(log.getByText('4', { exact: true })).toBeHidden();
+  await log.getByText('… +3 lines').click();
+  await expect(log.getByText('4', { exact: true })).toBeVisible();
   await card.getByRole('button', { name: 'Pause' }).click();
   await expect(card.getByRole('button', { name: 'Resume' })).toHaveAttribute(
     'aria-pressed',

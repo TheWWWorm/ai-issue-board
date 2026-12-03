@@ -87,7 +87,11 @@ export interface ActivityLine {
   id: number;
   worker?: string;
   item: string;
+  /** step (worker lifecycle), text (agent says), tool (a call), result or error (its outcome). */
+  kind: 'step' | 'text' | 'tool' | 'result' | 'error';
   text: string;
+  /** Attached output: command output, search results, a diff or a todo list. */
+  body: string;
   at: string;
 }
 export interface Worker {
