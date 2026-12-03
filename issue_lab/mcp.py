@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import json
 
-from .boardlib import STATUSES, TYPES, BoardError
+from .boardlib import QUESTION_STATES, STATUSES, TYPES, BoardError
 from .team import handle
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
 - projects: list boards; issues are addressed by project slug and issue ID.
+- Use ask_question for owner decisions and list_questions with state=answered to read replies.
+  Use reply_question to ask a follow-up and note_question to record progress.
 - Commands are how agents ask each other for work: send_command, then the target uses
   wait_for_command or inbox, accept_command, report_progress and finish_command.
   Check inbox when you start, and finish every command you accept.
@@ -28,6 +30,32 @@ S = {"type": "string"}
 I = {"type": "integer"}
 PROJECT = {"type": "string", "description": "project slug from the projects tool"}
 ISSUE = {"type": "string", "description": "issue ID such as HUB-3"}
+QUESTION = {"type": "string", "description": "question ID such as Q-3"}
+QUESTION_ID = {"project": PROJECT, "id": QUESTION}
+QUESTION_ITEMS = {"type": "array", "items": S, "description": "Issue IDs. Each string may also be a comma-separated list."}
+QUESTION_IMAGES = {"type": "array", "items": S, "description": "Filenames returned by POST /p/PROJECT/api/images."}
+
+QUESTION_TOOLS = [
+    ("ask_question", "Ask the owner for a decision on the Questions tab. Issue IDs in the title or context are attached automatically.",
+     schema(["project", "title"], project=PROJECT, title=S, context=S, items=QUESTION_ITEMS,
+            links={"type": "array", "items": S, "description": "HTTP(S) URLs or repository-relative file paths."},
+            options={"type": "array", "items": S}, images=QUESTION_IMAGES)),
+    ("list_questions", "List questions with replies and attachments. Defaults to open and answered questions.",
+     schema(["project"], project=PROJECT, state={"enum": list(QUESTION_STATES)},
+            all={"type": "boolean", "description": "Include closed questions when no state is specified."})),
+    ("get_question", "Show a question with its full reply history and attachments.", schema(QUESTION_ID, **QUESTION_ID)),
+    ("reply_question", "Ask a follow-up. The question waits for the owner again.",
+     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES)),
+    ("note_question", "Record progress or an outcome without changing the question state.",
+     schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES)),
+    ("close_question", "Close a question.", schema(QUESTION_ID, **QUESTION_ID)),
+    ("reopen_question", "Reopen a question. Its reply history determines who needs to act.", schema(QUESTION_ID, **QUESTION_ID)),
+    ("attach_question", "Attach issues to a question.",
+     schema(["project", "id", "items"], **QUESTION_ID, items=QUESTION_ITEMS)),
+    ("detach_question", "Detach issues from a question.",
+     schema(["project", "id", "items"], **QUESTION_ID, items=QUESTION_ITEMS)),
+]
+QUESTION_TOOL_NAMES = {name for name, _, _ in QUESTION_TOOLS}
 
 TOOLS = [
     ("projects", "List the projects on this host with their slugs and open question counts.", schema()),
@@ -42,6 +70,7 @@ TOOLS = [
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id", "text"], project=PROJECT, id=ISSUE, text=S)),
     ("claim_issue", "Reserve an issue for yourself. Fails if another worker holds it.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("release_issue", "Give up your claim on an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    *QUESTION_TOOLS,
     ("send_message", "Post to workspace chat, optionally addressed to a worker or about an issue (project-slug/ID).",
      schema(["text"], text=S, to=S, item=S)),
     ("read_messages", "Read workspace chat after a message ID (0 for the start).", schema(after=I, to=S)),
@@ -116,6 +145,8 @@ class Endpoint:
             return {"projects": ws.catalog()}
         if name == "workers":
             return {"workers": ws.chat.snapshot()["workers"]}
+        if name in QUESTION_TOOL_NAMES:
+            return self.call_question(name, a, worker)
         if name in ("list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
             board, team = ws.resolve(a.pop("project"))
             if name == "list_issues":
@@ -159,6 +190,33 @@ class Endpoint:
         if action == "finish":
             body.pop("text")
         return commands.transition(a["id"], body, action)
+
+    def call_question(self, name, a, worker):
+        board, _ = self.workspace.resolve(a["project"])
+        if name == "list_questions":
+            state = a.get("state", "")
+            if state and state not in QUESTION_STATES:
+                raise BoardError(f"question state must be one of {', '.join(QUESTION_STATES)}")
+            questions = board.questions(state)
+            if not state and not a.get("all"):
+                questions = [question for question in questions if question["state"] != "closed"]
+            return {"questions": questions}
+        if name == "get_question":
+            return board.question(a["id"])
+        me = self.member(worker)
+        if name == "ask_question":
+            return board.ask(a["title"], context=a.get("context", ""), items=a.get("items", []),
+                             links=[{"url": url} for url in a.get("links", [])], options=a.get("options", []),
+                             by=me, images=a.get("images", []))
+        ident = a["id"]
+        if name in ("reply_question", "note_question"):
+            return board.reply_question(ident, a.get("text", ""), by=me, images=a.get("images", []),
+                                        asks=name == "reply_question")
+        if name in ("close_question", "reopen_question"):
+            return board.close_question(ident, closed=name == "close_question")
+        if name == "attach_question":
+            return board.attach_question(ident, add=a["items"])
+        return board.attach_question(ident, remove=a["items"])
 
 
 def result(ident, value):

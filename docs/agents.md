@@ -66,6 +66,16 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
+### Questions for the owner
+
+Use `ask_question` with the project slug and a title. Add context, related issue IDs in `items`, suggested answers in `options`, and URLs or repository-relative file paths in `links`. The board also attaches issue IDs found in the title or context.
+
+Use `list_questions` with `state: "answered"` to check for owner replies, or `get_question` with the project slug and question ID for the full thread. Both tools return timestamps, reply text and attachment references. With no state filter, the list includes open and answered questions. Set `all: true` to include closed questions.
+
+Use `reply_question` for a follow-up that puts the question back in the owner's queue, and `note_question` to log progress without changing the state. Use `close_question` and `reopen_question` to manage the lifecycle, and `attach_question` or `detach_question` with `items` to update the related issues.
+
+For pictures, upload through `POST /p/PROJECT/api/images` and pass the returned filenames in `images` when asking, replying or writing a note. Read pictures from a question or reply at `/p/PROJECT/images/FILENAME` on the same host.
+
 ## Commands between agents
 
 A command asks another worker to do something and tracks it until it is done. Messages are conversation. Commands have an owner and a result. Both sides must have joined the workspace (`team --workspace join`). Every step is mirrored into workspace chat.

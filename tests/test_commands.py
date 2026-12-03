@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import sys
@@ -226,6 +227,8 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
         names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
         self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
+        self.assertTrue({"ask_question", "list_questions", "get_question", "reply_question", "note_question",
+                         "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
         self.assertEqual(self.call("/mcp")[0], 405)
 
     def test_agents_hand_off_work_through_tools(self):
@@ -250,6 +253,60 @@ class McpEndpoint(Host):
         remote = {"Host": "board-host.lan:1"}  # a name that is neither loopback, an IP nor .local
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
+
+    def test_owner_questions_round_trip_between_mcp_and_the_page(self):
+        project = "hub"
+        api = f"/p/{project}/api"
+        image = b"\x89PNG\r\n\x1a\n" + b"fixture"
+        code, uploaded = self.call(f"{api}/images", {"data": base64.b64encode(image).decode()})
+        self.assertEqual(code, 200)
+        filename = uploaded["file"]
+        second = self.board.add_manual("Another entry")["id"]
+
+        def question_tool(name, **args):
+            return self.tool(name, project=project, **args)["structuredContent"]
+
+        question = question_tool("ask_question", title="Which renderer for TASK-1?", context=f"Related to {second}",
+                                 items=["TASK-1"], links=["docs/rendering.md"], options=["Canvas", "SVG"],
+                                 images=[filename])
+        ident = question["id"]
+        self.assertEqual(question["items"], ["TASK-1", second])
+        self.assertEqual(question["asked_by"], "win-codex")
+        self.assertEqual(question["images"], [filename])
+        self.assertEqual(question["links"][0]["url"], "docs/rendering.md")
+        self.assertEqual(question["options"], ["Canvas", "SVG"])
+        self.assertTrue(question["asked_at"])
+        self.assertEqual(question_tool("list_questions", state="open")["questions"], [question])
+        self.assertEqual(self.tool("projects")["structuredContent"]["projects"][0]["waiting"], 1)
+
+        code, answered = self.call(f"{api}/questions/{ident}/replies", {"text": "Use SVG", "images": [filename]})
+        self.assertEqual(code, 200)
+        received = question_tool("get_question", id=ident)
+        self.assertEqual(received, answered)
+        reply, = received["replies"]
+        self.assertEqual((reply["role"], reply["text"], reply["images"]), ("owner", "Use SVG", [filename]))
+        self.assertTrue(reply["at"])
+        self.assertEqual(received["answered_at"], reply["at"])
+        self.assertEqual(self.call(f"/p/{project}/images/{filename}"), (200, image))
+        self.assertEqual(question_tool("list_questions", state="answered")["questions"], [received])
+        self.assertEqual(self.tool("projects")["structuredContent"]["projects"][0]["waiting"], 0)
+
+        noted = question_tool("note_question", id=ident, text="Working on it")
+        self.assertEqual(noted["state"], "answered")
+        self.assertFalse(noted["replies"][-1]["asks"])
+        self.assertTrue(question_tool("close_question", id=ident)["closed"])
+        self.assertEqual(question_tool("note_question", id=ident, text="Prototype ready")["state"], "closed")
+        self.assertEqual(question_tool("list_questions")["questions"], [])
+        self.assertEqual(question_tool("list_questions", all=True), question_tool("list_questions", state="closed"))
+        self.assertEqual(question_tool("reopen_question", id=ident)["state"], "answered")
+        question_tool("close_question", id=ident)
+        followed = question_tool("reply_question", id=ident, text="Which SVG library?", images=[filename])
+        self.assertEqual(followed["state"], "open")
+        self.assertEqual(followed["replies"][-1]["images"], [filename])
+        self.assertEqual(question_tool("detach_question", id=ident, items=[second])["items"], ["TASK-1"])
+        self.assertEqual(question_tool("attach_question", id=ident, items=[f"TASK-1,{second}"])["items"],
+                         ["TASK-1", second])
+        self.assertTrue(self.tool("get_question", project=project, id="Q-999")["isError"])
 
 
 class TrustedNetwork(Host):

@@ -913,10 +913,9 @@ class Board:
 
     def attach_question(self, ident: str, add=(), remove=()) -> dict:
         """Attach entries to an asked question, or take them off."""
-        question = self.question(ident)
-        items = self._question_items(add, have=question["items"])
         gone = {part.strip() for value in remove for part in str(value).split(",") if part.strip()}
         with self._edit_question(ident) as stored:
+            items = self._question_items(add, have=stored["items"])
             stored["items"] = [item for item in items if item not in gone]
         return self.question(ident)
 
