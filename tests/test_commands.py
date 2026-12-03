@@ -227,6 +227,7 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("notifications/initialized", ident=None)[0], 202)
         names = {t["name"] for t in self.rpc("tools/list")[1]["result"]["tools"]}
         self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
+        self.assertTrue({"add_issue_link", "remove_issue_link", "upload_attachment", "attach_issue_files"} <= names)
         self.assertTrue({"similar_issues", "list_bundles", "create_bundle", "edit_bundle", "delete_bundle"} <= names)
         self.assertTrue({"ask_question", "list_questions", "get_question", "reply_question", "note_question",
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
@@ -329,7 +330,24 @@ class McpEndpoint(Host):
         self.assertIsNone(call("get_issue", id="TASK-1")["bundle"])
         self.assertEqual(call("list_issues")["total"], 2)
 
-    def test_upload_and_attach_files_through_mcp(self):
+    def test_manage_issue_links_through_mcp(self):
+        project, ident = "hub", "TASK-1"
+        api = f"/p/{project}/api/items/{ident}"
+        path, title = "tools/tests/regression.py", "Packaged regression"
+        link = {"url": path, "title": title}
+        added = self.tool("add_issue_link", project=project, id=ident, url=path, title=title)
+        self.assertEqual(added["structuredContent"]["links"], [link])
+        self.assertEqual(self.call(api)[1]["links"], [link])
+
+        other = {"url": "https://example.com/commit", "title": "Commit"}
+        self.assertEqual(self.call(f"{api}/links", other)[0], 200)
+        removed = self.tool("remove_issue_link", project=project, id=ident, url=path, worker="mac-codex")
+        self.assertEqual(removed["structuredContent"]["links"], [other])
+        self.assertEqual(self.call(api)[1]["links"], [other])
+        self.assertTrue(self.tool("remove_issue_link", project=project, id=ident, url=path)["isError"])
+        self.assertTrue(self.tool("add_issue_link", project=project, id=ident, url="../outside")["isError"])
+
+    def test_upload_and_attach_pictures_and_files_through_mcp(self):
         def call(tool_name, **args):
             result = self.tool(tool_name, project="hub", **args)
             self.assertFalse(result.get("isError"), result)
@@ -338,13 +356,17 @@ class McpEndpoint(Host):
         log = b"fixture log"
         uploaded = call("upload_attachment", name="editor.log", data=base64.b64encode(log).decode())
         self.assertEqual(self.call(uploaded["url"]), (200, log))
-        files = [uploaded["file"]]
+        picture = b"\x89PNG\r\n\x1a\n" + b"fixture"
+        uploaded_picture = call("upload_attachment", name="editor.png", data=base64.b64encode(picture).decode())
+        self.assertEqual(self.call(uploaded_picture["url"]), (200, picture))
+        files = [uploaded["file"], uploaded_picture["file"]]
         issue = call("create_issue", title="Crash", attachments=files)["id"]
-        call("attach_issue_files", id=issue, attachments=files)
-        call("add_note", id=issue, attachments=files)
         saved = call("get_issue", id=issue)
         self.assertEqual([attachment["file"] for attachment in saved["images"]], files)
-        self.assertEqual(saved["notes"][0]["images"], files)
+        attached = call("attach_issue_files", id="TASK-1", attachments=files)
+        self.assertEqual([attachment["file"] for attachment in attached["images"]], files)
+        call("add_note", id=issue, attachments=files)
+        self.assertEqual(call("get_issue", id=issue)["notes"][0]["images"], files)
 
         question = call("ask_question", title="What caused the crash?", attachments=files)
         self.assertEqual(question["images"], files)

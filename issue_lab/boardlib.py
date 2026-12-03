@@ -762,10 +762,13 @@ class Board:
                 links.append({"title": title.strip() or url, "url": url})
         return self.item(ident)
 
-    def remove_link(self, ident: str, index: int) -> dict:
+    def remove_link(self, ident: str, index: int | str) -> dict:
+        url = check_link(index) if isinstance(index, str) else None
         with self._edit() as overlay:
             decided = self._decided(overlay, ident)
             links = decided.get("links", [])
+            if url is not None:
+                index = next((position for position, link in enumerate(links) if link["url"] == url), -1)
             if not 0 <= index < len(links):
                 raise BoardError("no such link")
             links.pop(index)

@@ -82,7 +82,11 @@ Use `list_questions` with `state: "answered"` to check for owner replies, or `ge
 
 Use `reply_question` for a follow-up that puts the question back in the owner's queue, and `note_question` to log progress without changing the state. Use `close_question` and `reopen_question` to manage the lifecycle, and `attach_question` or `detach_question` with `items` to update the related issues.
 
-For evidence files, use the MCP `upload_attachment` tool with the project, filename (`name`) and base64 `data`. Pass the returned `file` references in `attachments` to `create_issue`, `attach_issue_files`, `add_note`, `ask_question`, `reply_question` or `note_question`. The upload returns a project URL for viewing or downloading the file. Over HTTP, use `POST /p/PROJECT/api/files` with the same `name` and `data` fields and pass the returned references in the existing `images` fields. Existing picture references and `/api/images` uploads still work.
+### Evidence links and attachments
+
+Use `add_issue_link` with `project`, issue `id`, a `url` and an optional `title`. The URL can be an HTTP(S) URL or a repository-relative path such as `tools/tests/regression.py`. Use `remove_issue_link` with the same project and issue ID and the URL or path shown by `get_issue`.
+
+For pictures and files, use the MCP `upload_attachment` tool with the project, filename (`name`) and base64 `data`. Pass the returned `file` references in `attachments` to `create_issue`, `attach_issue_files`, `add_note`, `ask_question`, `reply_question` or `note_question`. The upload returns a project URL for viewing or downloading the file. Over HTTP, use `POST /p/PROJECT/api/files` with the same `name` and `data` fields and pass the returned references in the existing `images` fields. Existing picture references and `/api/images` uploads still work.
 
 ## Commands between agents
 

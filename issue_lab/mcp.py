@@ -38,7 +38,8 @@ BUNDLE = {"type": "string", "description": "bundle ID from list_bundles"}
 QUESTION = {"type": "string", "description": "question ID such as Q-3"}
 QUESTION_ID = {"project": PROJECT, "id": QUESTION}
 QUESTION_ITEMS = {"type": "array", "items": S, "description": "Issue IDs. Each string may also be a comma-separated list."}
-ATTACHMENTS = {"type": "array", "items": S, "description": "File references returned by upload_attachment."}
+ATTACHMENTS = {"type": "array", "items": S, "description": "Picture or file references returned by upload_attachment."}
+LINK_URL = {"type": "string", "description": "HTTP(S) URL or repository-relative file path."}
 QUESTION_IMAGES = {"type": "array", "items": S, "description": "Image filenames returned by POST /p/PROJECT/api/images."}
 
 QUESTION_TOOLS = [
@@ -101,9 +102,14 @@ TOOLS = [
     ("similar_issues", "Find likely duplicates by issue ID or proposed title. Returns scores and bundle membership.",
      SIMILAR_SCHEMA),
     *BUNDLE_TOOLS,
-    ("upload_attachment", "Upload a file from base64 and return its reference and project URL. Pass the reference in attachments.",
-     schema(["project", "name", "data"], project=PROJECT, name=S, data=S)),
-    ("attach_issue_files", "Attach uploaded files to an existing issue.",
+    ("add_issue_link", "Add a titled evidence link to an issue. The URL or path is used as the title when omitted.",
+     schema(["project", "id", "url"], project=PROJECT, id=ISSUE, url=LINK_URL, title=S)),
+    ("remove_issue_link", "Remove an issue link by its URL or path as returned by get_issue.",
+     schema(["project", "id", "url"], project=PROJECT, id=ISSUE, url=LINK_URL)),
+    ("upload_attachment", "Upload a picture or file and return its reference and project URL. Pass the file reference in attachments.",
+     schema(["project", "name", "data"], project=PROJECT, name=S,
+            data={"type": "string", "description": "Base64-encoded file contents."})),
+    ("attach_issue_files", "Attach uploaded pictures or files to an existing issue.",
      schema(["project", "id", "attachments"], project=PROJECT, id=ISSUE, attachments=ATTACHMENTS)),
     ("create_issue", "Open a new issue and return similar candidates.",
      schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)}, bundle=BUNDLE,
@@ -205,7 +211,8 @@ class Endpoint:
             ref = board.store_attachment(a["name"], a["data"])
             path = ref if ref.startswith("files/") else f"images/{ref}"
             return {"file": ref, "url": f"/p/{quote(a['project'], safe='')}/{quote(path)}"}
-        if name in ("attach_issue_files", "list_issues", "get_issue", "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
+        if name in ("add_issue_link", "remove_issue_link", "attach_issue_files", "list_issues", "get_issue",
+                    "create_issue", "update_issue", "add_note", "claim_issue", "release_issue"):
             board, team = ws.resolve(a.pop("project"))
             if name == "list_issues":
                 found = board.select(a.get("status"), bundle=a.get("bundle"), text=a.get("search"),
@@ -214,6 +221,13 @@ class Endpoint:
             if name == "get_issue":
                 return board.item(a["id"])
             me = self.member(worker)
+            if name in ("add_issue_link", "remove_issue_link"):
+                url, title = a["url"], a.get("title", "")
+                if not isinstance(url, str) or not isinstance(title, str):
+                    raise BoardError("link URL and title must be strings")
+                if name == "add_issue_link":
+                    return board.add_link(a["id"], url, title)
+                return board.remove_link(a["id"], url)
             if name == "attach_issue_files":
                 return board.add_images(a["id"], a["attachments"], me)
             if name == "create_issue":
