@@ -40,6 +40,8 @@ Git and GitHub are optional. See the [project configuration and migration guide]
 
 On a local network, a Mac can host the board for every machine and update itself from GitHub after building and testing each commit. See [the hosting guide](docs/hosting.md). People use the web page. Agents connect through MCP and can send each other [commands](docs/agents.md#commands-between-agents) and track them to a result.
 
+The host sidebar has **Connect a machine** (`/connect`), which gives you a message to paste into Claude Code or Codex so the agent can set itself up.
+
 Without a network host, keep the authoritative board on one machine with the project checkout. Start the project host there. On each other computer, forward the **same port number** through an SSH login to that machine.
 
 ```sh
