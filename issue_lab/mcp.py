@@ -59,6 +59,22 @@ QUESTION_TOOLS = [
 ]
 QUESTION_TOOL_NAMES = {name for name, _, _ in QUESTION_TOOLS}
 
+UPDATE_FIELDS = {
+    "title": S,
+    "body": S,
+    "type": {"enum": list(TYPES)},
+    "area": S,
+    "tags": {"type": "array", "items": S, "description": "Replace all tags. Use [] to clear."},
+    "add_tags": {"type": "array", "items": S, "description": "Add tags after any replacement."},
+    "remove_tags": {"type": "array", "items": S, "description": "Remove tags after any replacement and additions."},
+    "bundle": {"type": ["string", "null"], "description": "Bundle ID, null or an empty string to clear."},
+    "status": {"enum": list(STATUSES) + ["auto"]},
+    "priority": {"type": "integer", "enum": [0, 1, 2, 3, 4]},
+}
+UPDATE_SCHEMA = schema(["project"], project=PROJECT, id=ISSUE,
+                       ids={"type": "array", "items": ISSUE, "minItems": 1}, **UPDATE_FIELDS)
+UPDATE_SCHEMA["oneOf"] = [{"required": ["id"]}, {"required": ["ids"]}]
+
 TOOLS = [
     ("projects", "List the projects on this host with their slugs and open question counts.", schema()),
     ("list_issues", "List issues of one project, most urgent first.",
@@ -71,8 +87,9 @@ TOOLS = [
      schema(["project", "id", "attachments"], project=PROJECT, id=ISSUE, attachments=ATTACHMENTS)),
     ("create_issue", "Open a new issue.", schema(["project", "title"], project=PROJECT, title=S, body=S, type={"enum": list(TYPES)},
                                                   area=S, attachments=ATTACHMENTS, priority={"type": "integer", "enum": [1, 2, 3, 4]})),
-    ("update_issue", "Change an issue's status or priority.",
-     schema(["project", "id"], project=PROJECT, id=ISSUE, status={"enum": list(STATUSES) + ["auto"]}, priority={"type": "integer", "enum": [0, 1, 2, 3, 4]})),
+    ("update_issue", "Edit one issue with id or apply the same edits to several with ids. "
+     "Title, body, type and area are editable on manual issues. Returns changed values or a refusal for each ID.",
+     UPDATE_SCHEMA),
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
     ("claim_issue", "Reserve an issue for yourself. Fails if another worker holds it.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("release_issue", "Give up your claim on an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
@@ -172,8 +189,7 @@ class Endpoint:
                 return board.light(board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
                                                     priority=a.get("priority"), by=me, images=a.get("attachments")))
             if name == "update_issue":
-                changes = {k: a[k] for k in ("status", "priority") if k in a}
-                return board.light(board.set_item(a["id"], actor=me, **changes))
+                return update_issues(board, a, me)
             if name == "add_note":
                 return board.light(board.add_note(a["id"], a.get("text", ""), me, a.get("attachments")))
             ws.admit(team, me)
@@ -230,6 +246,46 @@ class Endpoint:
         if name == "attach_question":
             return board.attach_question(ident, add=a["items"])
         return board.attach_question(ident, remove=a["items"])
+
+
+def update_issues(board, args, actor):
+    batch = "ids" in args
+    ids = args.get("ids") if batch else [args.get("id")]
+    if (batch and "id" in args or not isinstance(ids, list) or not ids
+            or any(not isinstance(ident, str) or not ident.strip() for ident in ids)):
+        raise BoardError("provide either id or a non-empty array of ids")
+
+    changes = {key: value for key, value in args.items() if key not in ("id", "ids")}
+    for key, value in changes.items():
+        if key not in UPDATE_FIELDS:
+            raise BoardError(f"unknown field {key}")
+        if key in ("tags", "add_tags", "remove_tags"):
+            if not isinstance(value, list) or any(not isinstance(tag, str) for tag in value):
+                raise BoardError(f"{key} must be an array of strings")
+        elif key in ("title", "body", "type", "area", "bundle"):
+            if not isinstance(value, str) and (key != "bundle" or value is not None):
+                raise BoardError(f"{key} must be a string" + (" or null" if key == "bundle" else ""))
+
+    fields = changes.keys() - {"add_tags", "remove_tags"}
+    if changes.keys() & {"add_tags", "remove_tags"}:
+        fields.add("tags")
+    if "status" in fields:
+        fields.add("overridden")
+
+    results = []
+    for ident in dict.fromkeys(ids):
+        try:
+            before, after = board.edit_item(ident, actor=actor, **changes)
+        except (BoardError, OSError, TypeError) as problem:
+            if not batch:
+                raise BoardError(str(problem)) from problem
+            results.append({"id": ident, "error": str(problem)})
+            continue
+        updated = board.light(after) if after is not None else {"id": ident, "removed": True}
+        updated["changed"] = {key: {"before": before.get(key), "after": (after or {}).get(key)}
+                              for key in sorted(fields) if before.get(key) != (after or {}).get(key)}
+        results.append(updated)
+    return {"results": results} if batch else results[0]
 
 
 def result(ident, value):

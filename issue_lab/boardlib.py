@@ -53,6 +53,8 @@ PACKAGE_DIGEST = re.compile(r"(?<![0-9a-f])[0-9a-f]{64}(?![0-9a-f])", re.I)
 
 def canon_status(status):
     return LEGACY_STATUSES.get(status, status)
+
+
 TYPES = ("bug", "feature", "finding", "issue", "task")
 # A question waits for the owner (open) until they reply (answered); the asker closes it once acted on.
 QUESTION_STATES = ("open", "answered", "closed")
@@ -683,9 +685,22 @@ class Board:
 
     def set_item(self, ident: str, *, actor: str = "", **changes) -> dict:
         """Change board fields. `status=None` returns the entry to its source's status."""
-        with self._edit() as overlay:
+        _, updated = self.edit_item(ident, actor=actor, **changes)
+        if updated is None:
+            raise BoardError(f"no entry {ident}")
+        return updated
+
+    def edit_item(self, ident: str, *, actor: str = "", **changes) -> tuple[dict, dict | None]:
+        """Return the issue before and after the edit under the same write lock."""
+        with self._write_lock():
+            overlay = self.overlay()
             decided = self._decided(overlay, ident)
             current = self.items()[ident]
+            if "add_tags" in changes or "remove_tags" in changes:
+                tags = _normalized_tags(changes.get("tags", current["tags"]))
+                tags |= _normalized_tags(changes.pop("add_tags", None))
+                tags -= _normalized_tags(changes.pop("remove_tags", None))
+                changes["tags"] = tags
             for key, value in changes.items():
                 if key == "status":
                     value = canon_status(value)
@@ -719,7 +734,7 @@ class Board:
                     else:
                         raise BoardError(f"no bundle {value}")
                 elif key == "tags":
-                    tags = sorted({str(tag).strip()[:40] for tag in value or [] if str(tag).strip()})
+                    tags = sorted(_normalized_tags(value))
                     decided["tags"] = tags
                     if not tags:
                         decided.pop("tags")
@@ -736,7 +751,8 @@ class Board:
                     raise BoardError(f"unknown field {key}")
             if not decided:
                 overlay["items"].pop(ident, None)
-        return self.item(ident)
+            self._replace(self.data, dump_overlay(overlay))
+            return current, self.items().get(ident)
 
     def add_link(self, ident: str, url: str, title: str = "") -> dict:
         url = check_link(url)
@@ -1132,6 +1148,10 @@ class Board:
                 overlay["items"][key].pop("bundle")
                 if not overlay["items"][key]:
                     overlay["items"].pop(key)
+
+
+def _normalized_tags(tags) -> set[str]:
+    return {str(tag).strip()[:40] for tag in tags or [] if str(tag).strip()}
 
 
 def check_link(url: str) -> str:

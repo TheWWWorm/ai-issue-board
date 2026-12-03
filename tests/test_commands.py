@@ -254,6 +254,43 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
 
+    def test_update_issue_reports_each_batch_result_and_keeps_single_issue_shape(self):
+        second = self.board.add_manual("Another issue")["id"]
+        bundle = self.board.add_bundle("Renderer")["id"]
+        self.board.set_item("TASK-1", tags=["old"])
+
+        updated = self.tool("update_issue", project="hub", ids=["TASK-1", "TASK-999", second],
+                            title="Renderer bug", body="New details", type="bug", area="Graphics",
+                            tags=[" keep ", "drop"], add_tags=["also", "also"],
+                            remove_tags=[" drop "], bundle=bundle, status="active", priority=2)
+        first, missing, last = updated["structuredContent"]["results"]
+        self.assertEqual([row["id"] for row in (first, missing, last)], ["TASK-1", "TASK-999", second])
+        self.assertIn("no entry TASK-999", missing["error"])
+        expected = {"title": "Renderer bug", "body": "New details", "type": "bug", "area": "Graphics",
+                    "tags": ["also", "keep"], "bundle": bundle, "status": "active", "priority": 2}
+        for row in (first, last):
+            self.assertEqual({key: row["changed"][key]["after"] for key in expected}, expected)
+            saved = self.tool("get_issue", worker="mac-codex", project="hub", id=row["id"])["structuredContent"]
+            self.assertEqual({key: saved[key] for key in expected}, expected)
+        self.assertEqual(first["changed"]["tags"]["before"], ["old"])
+
+        single = self.tool("update_issue", project="hub", id="TASK-1", priority=0)["structuredContent"]
+        self.assertEqual((single["id"], single["priority"]), ("TASK-1", None))
+        cleared = self.tool("update_issue", project="hub", id="TASK-1", bundle=None,
+                            remove_tags=["also"], status="auto")["structuredContent"]
+        self.assertEqual((cleared["bundle"], cleared["tags"], cleared["status"]), (None, ["keep"], "new"))
+        repeated = self.tool("update_issue", project="hub", ids=["TASK-1", "TASK-1"],
+                             remove_tags=["also"])["structuredContent"]["results"]
+        self.assertEqual([row["changed"] for row in repeated], [{}])
+
+    def test_update_issue_refuses_all_edits_for_an_issue_when_any_field_is_invalid(self):
+        result = self.tool("update_issue", project="hub", ids=["TASK-1"], status="closed",
+                           title="Should roll back", bundle="missing")["structuredContent"]["results"][0]
+        self.assertEqual(result, {"id": "TASK-1", "error": "no bundle missing"})
+        saved = self.tool("get_issue", worker="mac-codex", project="hub", id="TASK-1")["structuredContent"]
+        self.assertEqual((saved["title"], saved["status"]), ("Port the renderer", "new"))
+        self.assertTrue(self.tool("update_issue", project="hub", id="TASK-1", ids=["TASK-1"])["isError"])
+
     def test_upload_and_attach_files_through_mcp(self):
         def call(tool_name, **args):
             result = self.tool(tool_name, project="hub", **args)
