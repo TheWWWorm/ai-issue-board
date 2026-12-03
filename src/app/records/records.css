@@ -52,3 +52,7 @@ form.panel {
 .entries a {
   font-size: 13px;
 }
+.options button,
+.question > a {
+  overflow-wrap: anywhere;
+}

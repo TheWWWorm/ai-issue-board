@@ -37,10 +37,12 @@ export class Records {
       tasks: this.store.items().filter((t) => t.bundle === b.id),
     })),
   );
-  pictures: string[] = [];
-  replyPictures: Record<string, string[]> = {};
+  files: string[] = [];
+  replyFiles: Record<string, string[]> = {};
   title = '';
   context = '';
+  options = '';
+  links = '';
   readonly search = signal('');
   readonly related = signal<string[]>([]);
   readonly matches = computed(() => {
@@ -82,13 +84,18 @@ export class Records {
     });
     effect(() => {
       this.view();
-      this.creation = false;
-      this.pictures = [];
-      this.title = '';
-      this.context = '';
-      this.related.set([]);
-      this.search.set('');
+      this.resetCreation();
     });
+  }
+  private resetCreation() {
+    this.creation = false;
+    this.files = [];
+    this.title = '';
+    this.context = '';
+    this.options = '';
+    this.links = '';
+    this.related.set([]);
+    this.search.set('');
   }
   readonly evidenceUrl = recordLink;
   readonly states: Record<string, string> = {
@@ -117,38 +124,43 @@ export class Records {
             ? {
                 title: this.title,
                 context: this.context,
-                images: this.pictures,
+                images: this.files,
+                options: this.options
+                  .split('\n')
+                  .map((option) => option.trim())
+                  .filter(Boolean),
+                links: this.links
+                  .split('\n')
+                  .map((url) => url.trim())
+                  .filter(Boolean)
+                  .map((url) => ({ url })),
                 items: this.related(),
                 by: this.store.actor() || 'human',
               }
             : { title: this.title, description: this.context },
         )
       ) {
-        this.title = '';
-        this.context = '';
-        this.related.set([]);
-        this.search.set('');
-        this.pictures = [];
-        this.creation = false;
+        this.resetCreation();
       }
     } finally {
       this.busy = false;
     }
   }
-  async answer(id: string, asks = true) {
+  async answer(id: string, asks = true, option?: string) {
     if (this.busy) return;
     this.busy = true;
     try {
       if (
-        await this.store.change('POST', 'questions/' + id + '/replies', {
-          text: this.reply[id] || '',
-          images: this.replyPictures[id] || [],
+        (await this.store.change('POST', 'questions/' + id + '/replies', {
+          text: option ?? (this.reply[id] || ''),
+          images: option === undefined ? this.replyFiles[id] || [] : [],
           by: this.store.actor() || 'owner',
           ...(asks ? {} : { role: 'agent', asks: false }),
-        })
+        })) &&
+        option === undefined
       ) {
         this.reply[id] = '';
-        this.replyPictures[id] = [];
+        this.replyFiles[id] = [];
       }
     } finally {
       this.busy = false;

@@ -95,6 +95,7 @@ class ImportBoardTests(unittest.TestCase):
         self.assertEqual(self.board.item("CL-548")["files"], [{"file": "result.txt"}])
         self.assertEqual(self.board.item("GH-196")["status"], "fixed")
         self.assertEqual(self.board.question("Q-39"), self.before.question("Q-39"))
+        self.assertEqual(self.board.question("Q-39")["options"], ["yes"])
         self.assertEqual(self.board.question("Q-39")["state"], "closed")
         self.assertEqual(self.board.image_path(self.image).read_bytes(), self.before.image_path(self.image).read_bytes())
         self.assertEqual((self.board.data.parent / "files" / "result.txt").read_bytes(), b"legacy result")

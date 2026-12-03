@@ -21,12 +21,22 @@
 </div>
 @if (creation) {
   <form class="panel stack" (ngSubmit)="!questionFiles.pending() && create()">
-    <lab-attachments #questionFiles [enabled]="view() === 'questions'" [(files)]="pictures"
+    <lab-attachments #questionFiles [enabled]="view() === 'questions'" [(files)]="files"
       ><div class="stack">
         <label class="field">Title<input name="title" [(ngModel)]="title" required /></label
         ><label class="field"
           >Context<textarea name="context" [(ngModel)]="context" rows="4"></textarea>
-        </label></div
+        </label>
+        @if (view() === 'questions') {
+          <label class="field">
+            Suggested answers (one per line)
+            <textarea name="options" [(ngModel)]="options" rows="2"></textarea>
+          </label>
+          <label class="field">
+            Links (one URL or repository path per line)
+            <textarea name="links" [(ngModel)]="links" rows="2"></textarea>
+          </label>
+        }</div
     ></lab-attachments>
     @if (view() === 'questions') {
       <label class="field"
@@ -109,11 +119,24 @@
             </div>
           }
           @if (q.state !== 'closed') {
-            <form class="stack" (ngSubmit)="!replyFiles.pending() && answer(q.id)">
+            <form class="stack" (ngSubmit)="!replyUpload.pending() && answer(q.id)">
+              @if (q.options.length) {
+                <div class="row options" role="group" aria-label="Answer with a suggestion">
+                  @for (option of q.options; track $index) {
+                    <button
+                      type="button"
+                      [disabled]="busy || replyUpload.pending()"
+                      (click)="answer(q.id, true, option)"
+                    >
+                      {{ option }}
+                    </button>
+                  }
+                </div>
+              }
               <lab-attachments
-                #replyFiles
-                [files]="replyPictures[q.id] || []"
-                (filesChange)="replyPictures[q.id] = $event"
+                #replyUpload
+                [files]="replyFiles[q.id] || []"
+                (filesChange)="replyFiles[q.id] = $event"
               >
                 <label class="field"
                   >Owner reply<textarea
@@ -123,14 +146,11 @@
                   ></textarea></label
               ></lab-attachments>
               <div class="row">
-                @for (option of q.options; track $index) {
-                  <button type="button" (click)="reply[q.id] = option">{{ option }}</button>
-                }
                 <button
                   [disabled]="
                     busy ||
-                    replyFiles.pending() ||
-                    (!reply[q.id]?.trim() && !replyPictures[q.id]?.length)
+                    replyUpload.pending() ||
+                    (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
                   "
                 >
                   Send reply
@@ -140,8 +160,8 @@
                   (click)="answer(q.id, false)"
                   [disabled]="
                     busy ||
-                    replyFiles.pending() ||
-                    (!reply[q.id]?.trim() && !replyPictures[q.id]?.length)
+                    replyUpload.pending() ||
+                    (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
                   "
                 >
                   Add question note

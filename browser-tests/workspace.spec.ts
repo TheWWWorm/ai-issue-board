@@ -687,8 +687,25 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await page.getByRole('link', { name: /^Questions/ }).click();
   await page.getByRole('button', { name: 'Ask a question' }).click();
   await page.getByLabel('Title', { exact: true }).fill('What caused the crash?');
+  await page.getByLabel(/Suggested answers/).fill(' Driver issue \n\nApplication issue');
+  await page.getByLabel(/Links \(/).fill(' https://example.test/crash \n\nREADME.md');
+  await page.getByLabel('Attach files', { exact: true }).first().setInputFiles({
+    name: 'Crash.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Crash report'),
+  });
+  await expect(page.getByRole('button', { name: 'Remove Crash.txt' })).toBeVisible();
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const question = page.locator('article').filter({ hasText: 'What caused the crash?' });
+  await expect(question.getByRole('link', { name: 'Crash.txt' })).toBeVisible();
+  await expect(question.getByRole('link', { name: 'https://example.test/crash' })).toHaveAttribute(
+    'href',
+    'https://example.test/crash',
+  );
+  await expect(question.getByRole('link', { name: 'README.md' })).toHaveAttribute(
+    'href',
+    'file?path=README.md',
+  );
   await question.getByLabel('Owner reply').evaluate((field) => {
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File(['dump bytes'], 'UE4Minidump.dmp'));
@@ -700,6 +717,26 @@ test('attach crash files with picker, drop and paste', async ({ page, host }) =>
   await question.getByRole('button', { name: 'Add question note' }).click();
   await expect(question.getByRole('link', { name: 'UE4Minidump.dmp' })).toBeVisible();
   await expect(question.getByRole('button', { name: 'Remove UE4Minidump.dmp' })).toHaveCount(0);
+
+  await page.reload();
+  await expect(question.getByRole('button', { name: 'Application issue', exact: true })).toBeVisible();
+  await question.getByRole('button', { name: 'Driver issue', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
+  await expect(question.getByText('Driver issue', { exact: true }).and(question.locator('p span'))).toBeVisible();
+
+  await question.getByLabel('Attach files', { exact: true }).setInputFiles({
+    name: 'Resolution.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('Resolution'),
+  });
+  await question.getByRole('button', { name: 'Send reply' }).click();
+  await expect(question.getByRole('link', { name: 'Resolution.txt' })).toBeVisible();
+
+  await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('open');
+  const existing = page.locator('article').filter({ hasText: 'Should topic pages include archived articles?' });
+  await existing.getByRole('button', { name: 'Include archived articles', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('answered');
+  await expect(existing).toHaveAttribute('data-state', 'answered');
 });
 
 test('edit and reload the project Markdown source list', async ({ host, page, request }) => {
