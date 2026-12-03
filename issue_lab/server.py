@@ -87,13 +87,29 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, payload, status: int = 200) -> None:
         self.reply(status, json.dumps(payload, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
 
+    def client(self):
+        try:
+            address = ipaddress.ip_address(self.client_address[0])
+        except ValueError:
+            return None
+        return getattr(address, "ipv4_mapped", None) or address
+
+    def safe_host(self) -> bool:
+        """Host names a DNS-rebinding page cannot carry: IP literals, localhost and .local names."""
+        name = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname or ""
+        try:
+            ipaddress.ip_address(name)
+            return True
+        except ValueError:
+            return name == "localhost" or name.endswith(".local")
+
     def local(self) -> bool:
         """A request from this machine that names a loopback host (so not a rebound page)."""
-        try:
-            loopback = ipaddress.ip_address(self.client_address[0]).is_loopback
-        except ValueError:
-            loopback = False
-        return loopback and self.headers.get("Host", "") in self.hosts
+        client = self.client()
+        if not client or not client.is_loopback:
+            return False
+        # On a network host this machine's own .local name resolves to 127.0.0.1 too.
+        return self.headers.get("Host", "") in self.hosts or (bool(self.token or self.networks) and self.safe_host())
 
     def presented_token(self) -> str:
         auth = self.headers.get("Authorization", "")
@@ -110,20 +126,8 @@ class Handler(BaseHTTPRequestHandler):
 
         Other host names still need the token: a DNS-rebinding page arrives from a trusted
         device but carries the attacker's own domain in Host."""
-        try:
-            client = ipaddress.ip_address(self.client_address[0])
-        except ValueError:
-            return False
-        if getattr(client, "ipv4_mapped", None):
-            client = client.ipv4_mapped
-        if not any(client in network for network in self.networks):
-            return False
-        name = urllib.parse.urlsplit("//" + self.headers.get("Host", "")).hostname or ""
-        try:
-            ipaddress.ip_address(name)
-            return True
-        except ValueError:
-            return name.endswith(".local") or name == "localhost"
+        client = self.client()
+        return bool(client) and any(client in network for network in self.networks) and self.safe_host()
 
     def authorized(self) -> bool:
         if self.local() or self.trusted_network():

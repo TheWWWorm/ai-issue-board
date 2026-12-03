@@ -136,7 +136,7 @@ class CommandQueue(Host):
 
 class NetworkAccess(Host):
     token = TOKEN
-    remote = {"Host": "deniss-mac-mini.local:1"}
+    remote = {"Host": "board-host.lan:1"}  # a name that is neither loopback, an IP nor .local
 
     def test_requests_from_another_name_need_the_token(self):
         self.assertEqual(self.call("/api/board", headers=self.remote)[0], 401)
@@ -240,7 +240,7 @@ class McpEndpoint(Host):
         self.assertTrue(self.tool("claim_issue", worker="mac-claude", project="hub", id="TASK-1")["isError"])
 
     def test_remote_clients_need_the_token(self):
-        remote = {"Host": "deniss-mac-mini.local:1"}
+        remote = {"Host": "board-host.lan:1"}  # a name that is neither loopback, an IP nor .local
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
 
@@ -273,9 +273,12 @@ class TrustedNetwork(Host):
             make_server(self.board, 0, self.root / "w3", host="0.0.0.0", networks=["0.0.0.0/0"])
         with self.assertRaises(BoardError):
             make_server(self.board, 0, self.root / "w3", host="0.0.0.0", networks=["not-a-network"])
-        outside = make_server(self.board, 0, self.root / "w4", networks=["10.9.0.0/16"], token=TOKEN)
-        threading.Thread(target=outside.serve_forever, daemon=True).start()
-        self.addCleanup(outside.server_close)
-        self.addCleanup(outside.shutdown)
-        self.url = f"http://127.0.0.1:{outside.server_port}"
-        self.assertEqual(self.call("/api/board", headers={"Host": "deniss-mac-mini.local:1"})[0], 401)
+
+
+class HostOwnName(Host):
+    token = TOKEN
+
+    def test_this_machine_may_use_its_local_name_without_the_token(self):
+        # On the host, Deniss-Mac-mini.local resolves to 127.0.0.1.
+        self.assertEqual(self.call("/api/board", headers={"Host": "deniss-mac-mini.local:8793"})[0], 200)
+        self.assertEqual(self.call("/api/board", headers={"Host": "rebind.attacker.example:8793"})[0], 401)
