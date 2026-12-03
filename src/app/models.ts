@@ -12,6 +12,7 @@ export interface Task {
   tags: string[];
   notes_count: number;
   images_count: number;
+  has_fix?: boolean;
   created: string;
   updated: string;
 }
@@ -37,7 +38,7 @@ export interface Detail extends Task {
   links: Link[];
   auto_links: Link[];
   similar: { id: string; score: number }[];
-  fix?: { body: string; label: string; path?: string };
+  fix?: { body: string; label: string; path?: string; line?: number };
 }
 export interface Question {
   id: string;
@@ -66,6 +67,7 @@ export interface Snapshot {
   meta: {
     project: string;
     repo: string;
+    code_repo: string;
     synced: string;
     via: string;
     statuses: string[];

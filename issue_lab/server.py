@@ -506,6 +506,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.render_file(relative, text)
         root = self.board.root
         path = (root / relative).resolve()
+        if not path.exists():
+            # Evidence often names files or commits of a repository this host has no copy of; open them on GitHub.
+            elsewhere = self.board.code_url(relative)
+            if elsewhere:
+                return self.redirect(302, elsewhere)
         inside = path.is_relative_to(root) and path.is_file()
         parts = path.relative_to(root).parts if inside else ()
         # macOS and Windows may resolve differently cased names to the same cache.

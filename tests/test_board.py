@@ -812,9 +812,37 @@ class Server(BoardCase):
         outside = self.root.parent / "outside-the-board.md"
         outside.write_text("private", encoding="utf-8")
         self.addCleanup(outside.unlink)
-        for path in ("../outside-the-board.md", str(outside), ".git/config.txt", "credentials.txt", "missing.md",
-                     "board.png"):
+        for path in ("../outside-the-board.md", str(outside), ".git/config.txt", "credentials.txt", "board.png"):
             self.assertEqual(self.call("GET", "/file?path=" + urllib.request.quote(path))[0], 404, path)
+
+    def location(self, path):
+        """The status and redirect target of a GET, without following it off the host."""
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args):
+                return None
+        try:
+            with urllib.request.build_opener(Stay).open(self.base + path, timeout=20) as reply:
+                return reply.status, ""
+        except urllib.error.HTTPError as error:
+            with error:
+                return error.code, error.headers.get("Location", "")
+
+    def test_evidence_the_host_lacks_opens_in_the_project_repository(self):
+        self.assertEqual(self.location("/file?path=docs/validation/README%20one.md"),
+                         (302, "https://github.com/example/game/blob/main/docs/validation/README%20one.md"))
+        self.assertEqual(self.location("/file?path=a1b2c3d"), (302, "https://github.com/example/game/commit/a1b2c3d"))
+        self.assertEqual(self.location("/file?path=deadbeefcafe"), (302, "https://github.com/example/game/blob/main/deadbeefcafe"))
+        self.assertEqual(self.location("/file?path=audit-2026-11-10.md")[0], 200)  # files the host has stay local
+        for path in ("../missing.md", "/etc/missing", "javascript:alert(1)"):
+            self.assertEqual(self.location("/file?path=" + urllib.request.quote(path))[0], 404, path)
+        config = self.board.config()
+        self.board.config_path.write_text(json.dumps({**config, "record_checkout": {"repo": "example/code", "branch": "dev"}}),
+                                          encoding="utf-8")
+        self.assertEqual(self.location("/file?path=tools/tests/test_x.py")[1],
+                         "https://github.com/example/code/blob/dev/tools/tests/test_x.py")
+        self.assertEqual(json.loads(self.call("GET", "/api/board")[1])["meta"]["code_repo"], "example/code")
+        self.board.config_path.write_text(json.dumps({k: v for k, v in config.items() if k != "github"}), encoding="utf-8")
+        self.assertEqual(self.location("/file?path=missing.md")[0], 404)  # no repository to send it to
 
 
 @unittest.skipUnless(shutil.which("git"), "needs git")

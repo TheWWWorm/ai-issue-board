@@ -170,6 +170,11 @@
                     <lab-icon name="circle-user-round" />Unclaimed
                   }
                 </span>
+                @if (t.has_fix) {
+                  <span class="note-count" title="A fix record answers this finding"
+                    ><lab-icon name="wrench" />Fix record</span
+                  >
+                }
                 @if (t.notes_count) {
                   <span class="note-count"
                     ><lab-icon name="message-square" />{{ t.notes_count }}</span

@@ -1,16 +1,24 @@
 import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 
-const test = base.extend<{ host: string }>({
-  host: async ({}, use) => {
+const test = base.extend<{ demo: string; host: string }>({
+  // The demo project's directory, for tests that place repository files in it.
+  demo: async ({}, use) => {
     const temp = await mkdtemp(join(tmpdir(), 'issue lab browser '));
+    try {
+      await use(join(temp, 'demo'));
+    } finally {
+      await rm(temp, { recursive: true, force: true, maxRetries: 3 });
+    }
+  },
+  host: async ({ demo }, use) => {
     const proc = spawn(
       process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'),
-      ['-m', 'issue_lab.demo', '--directory', join(temp, 'demo'), '--port', '0'],
+      ['-m', 'issue_lab.demo', '--directory', demo, '--port', '0'],
     );
     const exit = once(proc, 'exit');
     let output = '';
@@ -31,7 +39,6 @@ const test = base.extend<{ host: string }>({
     } finally {
       if (proc.exitCode === null) proc.kill();
       await exit;
-      await rm(temp, { recursive: true, force: true, maxRetries: 3 });
     }
   },
 });
@@ -452,6 +459,77 @@ test('issue details show source discussion, references and screenshots', async (
   await expect(dialog.getByRole('link', { name: 'DOC-1' })).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'GitHub comments' })).toBeVisible();
   await expect(dialog.getByRole('img', { name: 'Original screenshot' })).toBeVisible();
+});
+test('resolved findings show their fix record and open repository evidence on GitHub', async ({
+  page,
+  host,
+  demo,
+}) => {
+  await mkdir(join(demo, 'reports'));
+  await writeFile(
+    join(demo, 'reports', 'audit.md'),
+    '# Audit\n\n## Saves\n\n### P2 A failed overwrite can destroy the save\n\n' +
+      'See [the validation notes](../docs/validation/README.md).\n',
+  );
+  await writeFile(
+    join(demo, 'reports', 'fixes.md'),
+    '# Fixes\n\n## Fixed\n\n| Audit finding | Change |\n| --- | --- |\n' +
+      '| P2 A failed overwrite can destroy the save | Preserve the previous version in a1b2c3d. |\n',
+  );
+  const sources = await (await page.request.get(host + '/api/sources')).json();
+  const records = [
+    { path: 'reports/audit.md', prefix: 'AUD', label: 'Audit', shapes: ['priority-headings'] },
+    {
+      path: 'reports/fixes.md',
+      prefix: 'FIX',
+      label: 'Audit fixes',
+      shapes: ['tables'],
+      sections: '^Fixed',
+      resolves: 'AUD',
+    },
+  ];
+  const saved = await page.request.patch(host + '/api/sources', {
+    data: { records, version: sources.version },
+  });
+  expect(saved.ok()).toBe(true);
+  const github = await page.request.patch(host + '/api/github', {
+    data: { repo: 'example/atlas' },
+  });
+  expect(github.ok()).toBe(true);
+  const repo = 'https://github.com/example/atlas';
+  const board = await (await page.request.get(host + '/api/board')).json();
+  const finding = board.items.find((item: { title: string }) => item.title.includes('overwrite'));
+  expect(finding.has_fix).toBe(true);
+
+  await page.goto(host);
+  await expect(
+    page.getByRole('button', { name: /A failed overwrite/ }).getByText('Fix record'),
+  ).toBeVisible();
+  await page.goto(host + '/?issue=' + finding.id);
+  const dialog = page.locator('lab-task-dialog').getByRole('region');
+  await expect(dialog.getByRole('heading', { name: 'Fix record · Audit fixes' })).toBeVisible();
+  await expect(dialog.getByText('Preserve the previous version in', { exact: false })).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'a1b2c3d' })).toHaveAttribute(
+    'href',
+    repo + '/commit/a1b2c3d',
+  );
+  await expect(dialog.getByRole('link', { name: 'Open fix record' })).toHaveAttribute(
+    'href',
+    'file?path=reports%2Ffixes.md#L7',
+  );
+  const evidence = dialog.getByRole('link', { name: 'the validation notes' });
+  const href = await evidence.getAttribute('href');
+  expect(href).toBe('file?path=docs%2Fvalidation%2FREADME.md');
+  // The host has no copy of the validation notes, so they open in the project's repository.
+  const opened = await page.request.get(host + '/' + href, { maxRedirects: 0 });
+  expect(opened.status()).toBe(302);
+  expect(opened.headers()['location']).toBe(repo + '/blob/main/docs/validation/README.md');
+  // Record files the host reads stay in its own read-only viewer.
+  const record = await page.request.get(host + '/file?path=reports%2Ffixes.md', {
+    maxRedirects: 0,
+  });
+  expect(record.status()).toBe(200);
+  expect(await record.text()).toContain('Preserve the previous version');
 });
 test('long evidence and full-width issue notes share one reading flow', async ({ page, host }) => {
   const path = 'tests/regressions/test_shared_workflow.py::test_' + 'worker_handoff_'.repeat(15);

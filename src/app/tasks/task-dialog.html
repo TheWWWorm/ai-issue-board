@@ -157,8 +157,16 @@
               [base]="t.path || ''"
             />
             @if (t.fix) {
-              <h3>{{ t.fix.label }}</h3>
+              <h3>Fix record · {{ t.fix.label }}</h3>
               <lab-source-content [text]="t.fix.body" [base]="t.fix.path || ''" />
+              @if (t.fix.path) {
+                <a
+                  [href]="recordLink(t.fix.path) + (t.fix.line ? '#L' + t.fix.line : '')"
+                  target="_blank"
+                  rel="noopener"
+                  >Open fix record ↗</a
+                >
+              }
             }
             <lab-attachments
               [enabled]="false"

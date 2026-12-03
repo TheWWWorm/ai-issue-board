@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -344,6 +345,8 @@ def read_title(raw: str, suffixes=()) -> dict:
 
 
 GITHUB_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
+# An abbreviated or full Git commit ID: hexadecimal with at least one digit and one letter.
+COMMIT_ID = re.compile(r"(?=[0-9a-f]*[a-f])(?=[a-f]*[0-9])[0-9a-f]{7,40}")
 GITHUB_TOKEN = re.compile(r"[A-Za-z0-9_]{20,255}")
 GITHUB_MINUTES = 7 * 24 * 60
 
@@ -708,7 +711,8 @@ class Board:
         return {
             "rev": rev, "items": [self.light(item) for item in self.items().values()],
             "bundles": self.overlay()["bundles"], "questions": self.questions(),
-            "meta": {"project": self.config().get("name", self.root.name), "repo": self.config().get("github", {}).get("repo", ""), "synced": github.get("at", ""),
+            "meta": {"project": self.config().get("name", self.root.name), "repo": self.config().get("github", {}).get("repo", ""),
+                     "code_repo": self.code_repository()[0], "synced": github.get("at", ""),
                      "via": github.get("via", ""), "sync_error": self.sync_error, "records": records,
                      "record_commit": self.record_snapshot(self.config()).get("commit", ""),
                      "stale_server": code_digest() != self.started_code,
@@ -797,6 +801,29 @@ class Board:
         github = self.config().get("github", {})
         return {"repo": github.get("repo", ""), "sync_minutes": github.get("sync_minutes"),
                 "token_set": bool(self.github_token())}
+
+    def code_repository(self) -> tuple[str, str]:
+        """The GitHub repository and branch that repository-relative links and commit IDs belong to.
+
+        A private record checkout names the code repository; otherwise the project's issue repository on main."""
+        config = self.config()
+        checkout = config.get("record_checkout")
+        if isinstance(checkout, dict) and GITHUB_REPO.fullmatch(str(checkout.get("repo", ""))):
+            branch = checkout.get("branch") or "main"
+            if isinstance(branch, str) and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_./-]*", branch):
+                return checkout["repo"], branch
+        repo = config.get("github", {}).get("repo", "")
+        return (repo, "main") if isinstance(repo, str) and GITHUB_REPO.fullmatch(repo) else ("", "")
+
+    def code_url(self, relative: str) -> str:
+        """GitHub's page for a commit ID or a repository path the host does not have; empty without a repository."""
+        repo, branch = self.code_repository()
+        if not repo or not relative or relative.startswith(("/", "\\")) or ".." in relative.split("/") \
+                or re.match(r"^[a-zA-Z][\w+.-]*:", relative):
+            return ""
+        if COMMIT_ID.fullmatch(relative):
+            return f"https://github.com/{repo}/commit/{relative}"
+        return f"https://github.com/{repo}/blob/{urllib.parse.quote(branch)}/{urllib.parse.quote(relative)}"
 
     def save_github(self, repo, sync_minutes=None, token=None, clear_token=False) -> dict:
         """Set the project's GitHub source. The read-only token stays on the host and is never returned."""
