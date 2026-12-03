@@ -53,6 +53,8 @@ test('the board reconnects after a team poll loses its connection', async ({ hos
 });
 
 test('two clients exchange a handoff and see the same claim', async ({ host, page, browser }) => {
+  // Two browser contexts and four-second polling take several times longer on hosted CI machines.
+  test.slow();
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const peer = await browser.newContext();
@@ -95,7 +97,7 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
     await page.getByRole('button', { name: 'Send message' }).click();
     await remote.getByRole('button', { name: 'Addressed to me' }).click();
     await expect(remote.getByText('Please review the changelog.', { exact: true })).toBeVisible({
-      timeout: 10000,
+      timeout: 20000,
     });
     await remote.getByRole('link', { name: 'Activity' }).click();
     await expect(remote.getByText('new → active', { exact: true }).first()).toBeVisible();

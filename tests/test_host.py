@@ -1,10 +1,14 @@
 import importlib.util
 import json
+import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+if os.name == "nt":
+    raise unittest.SkipTest("deploy/host.py manages macOS launchd hosts")
 
 spec = importlib.util.spec_from_file_location("host", Path(__file__).parent.parent / "deploy" / "host.py")
 host_module = importlib.util.module_from_spec(spec)

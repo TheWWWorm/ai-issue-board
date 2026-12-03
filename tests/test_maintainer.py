@@ -1,5 +1,6 @@
 import contextlib
 import io
+import os
 import subprocess
 import sys
 import tempfile
@@ -25,9 +26,10 @@ def git(cwd, *argv):
     return subprocess.run(["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True).stdout.strip()
 
 
-class MaintainerWorker(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
+        # Git marks object files read-only, which Windows refuses to delete.
+        temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
         self.origin = root / "origin.git"
@@ -62,6 +64,8 @@ class MaintainerWorker(unittest.TestCase):
                          "--once", *extra])
         return code, err.getvalue()
 
+
+class MaintainerWorker(Fixture):
     def test_passing_change_is_published_and_the_issue_marked_fixed(self):
         ident = self.board.add_manual("Greeting is wrong", "Fix it", "bug")["id"]
         code, err = self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "pass"')
@@ -111,7 +115,7 @@ class MaintainerWorker(unittest.TestCase):
         self.assertEqual(git(self.clone, "log", "-1", "--format=%s"), "Fix the greeting")
 
 
-class StoppingSafely(MaintainerWorker):
+class StoppingSafely(Fixture):
     def test_leftover_claims_are_released_on_start(self):
         ident = self.board.add_manual("Do nothing yet", "", "feature")["id"]
         self.board.assign(ident, "board-dev")
@@ -120,6 +124,7 @@ class StoppingSafely(MaintainerWorker):
         self.assertFalse(item.get("worker"))
         self.assertTrue(any("cut off" in n["text"] for n in item["notes"]))
 
+    @unittest.skipIf(os.name == "nt", "Windows cannot deliver a catchable SIGTERM")
     def test_stopping_mid_task_releases_the_claim(self):
         import os
         import signal
