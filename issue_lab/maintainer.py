@@ -8,7 +8,9 @@ the issue or command, so people and other agents see what happened.
 from __future__ import annotations
 
 import json
+import os
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -24,6 +26,10 @@ RULES = """Rules for this task:
   commits, re-runs the checks and publishes your change after you finish.
 - If the request is unclear, unsafe, a duplicate or needs the owner's decision, change nothing and explain why.
 - End with a short summary. Its first line becomes the commit subject (imperative mood, under 72 characters)."""
+
+
+class Interrupted(Exception):
+    """The worker is being stopped (host restart or config change); the current attempt is abandoned."""
 
 
 def fingerprint(item):
@@ -51,6 +57,7 @@ class Maintainer:
         return self.request(method, path, body)
 
     def save(self):
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
         self.state_path.write_text(json.dumps(self.state, indent=1))
 
     def run(self, *argv, check=True, timeout=1800, quiet=False):
@@ -72,7 +79,11 @@ class Maintainer:
     def next_issue(self):
         board = self.api("GET", f"/p/{self.project}/api/board")
         types = set(self.args.types.split(","))
-        for item in sorted(board["items"], key=lambda i: (i.get("priority") or 9, i.get("created") or i["id"])):
+        def order(i):
+            number = int(i["id"].rsplit("-", 1)[-1]) if i["id"].rsplit("-", 1)[-1].isdigit() else 0
+            return (i.get("priority") or 9, i.get("type") != "bug", i.get("created") or "", number)
+
+        for item in sorted(board["items"], key=order):
             if item["status"] != "new" or item.get("worker") or item.get("type") not in types:
                 continue
             # Retry only when someone changed the issue after the last attempt (for example answered a question).
@@ -162,7 +173,7 @@ class Maintainer:
         task = (f"Resolve issue {ident} of the {self.project} board ({full.get('type')}): {full['title']}\n\n"
                 f"{full.get('body') or '(no description)'}" + (f"\n\nNotes so far:\n{notes}" if notes else ""))
         branch = f"{self.args.worker}/{ident.lower()}"
-        status, text = None, ""
+        status, text, interrupted = None, "", False
         try:
             self.prepare(branch)
             self.note(ident, f"Working on this in {self.clone} ({branch}).")
@@ -172,17 +183,23 @@ class Maintainer:
                 status, text = "fixed", f"Done: {where}.\n\n{summary}"
             else:
                 text = f"No change made.\n\n{summary}"
+        except Interrupted:
+            interrupted, text = True, "Interrupted because the worker was stopped; nothing was published. It will be retried."
         except (RuntimeError, subprocess.SubprocessError, OSError, BoardError) as error:
             text = f"Attempt failed, nothing was published.\n\n{error}"
         finally:
-            # Record the issue's state after our own notes, so only someone else's change triggers a retry.
-            self.note(ident, text)
-            if status:
-                self.api("PATCH", f"/p/{self.project}/api/items/{ident}", {"status": status})
-            self.api("POST", f"/p/{self.project}/api/team/release", {"worker": self.args.worker, "item": ident})
-            self.state["tried"][ident] = fingerprint(self.api("GET", f"/p/{self.project}/api/items/{ident}"))
-            self.save()
-            log(f"{ident}: {'fixed' if status else 'left open'}")
+            with self.shielded():
+                # Record the issue's state after our own notes, so only someone else's change triggers a retry.
+                self.note(ident, text)
+                if status:
+                    self.api("PATCH", f"/p/{self.project}/api/items/{ident}", {"status": status})
+                self.api("POST", f"/p/{self.project}/api/team/release", {"worker": self.args.worker, "item": ident})
+                if not interrupted:
+                    self.state["tried"][ident] = fingerprint(self.api("GET", f"/p/{self.project}/api/items/{ident}"))
+                    self.save()
+            log(f"{ident}: {'fixed' if status else 'interrupted' if interrupted else 'left open'}")
+        if interrupted:
+            raise Interrupted()
 
     def work_command(self, command):
         cid = command["id"]
@@ -201,14 +218,61 @@ class Maintainer:
                                      + (f" about {command['item']}" if command["item"] else "") + f":\n\n{command['text']}", branch)
             where = self.publish(f"command #{cid}", command["text"][:80], summary, branch)
             ok, text = True, (f"{where}.\n\n" if where else "") + summary
+        except Interrupted:
+            with self.shielded():
+                self.api("POST", f"/api/workspace/commands/{cid}/finish",
+                         {"worker": self.args.worker, "ok": False, "result": "Interrupted because the worker was stopped; nothing was published. Send it again."})
+            raise
         except (RuntimeError, subprocess.SubprocessError, OSError, BoardError) as error:
             text = f"Failed, nothing was published.\n\n{error}"
         self.api("POST", f"/api/workspace/commands/{cid}/finish", {"worker": self.args.worker, "ok": ok, "result": text[-60000:]})
 
+    @staticmethod
+    def stop(*_):
+        raise Interrupted()
+
+    def shielded(self):
+        """Finish the bookkeeping of an abandoned attempt even if a second stop signal arrives."""
+        import contextlib
+
+        @contextlib.contextmanager
+        def block():
+            previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            try:
+                yield
+            except BoardError as error:
+                log(f"could not record the outcome: {error}")
+            finally:
+                signal.signal(signal.SIGTERM, previous)
+        return block()
+
+    def release_leftovers(self):
+        """Claims this worker still holds come from an attempt that was killed: free them for a retry."""
+        board = self.api("GET", f"/p/{self.project}/api/board")
+        for item in board["items"]:
+            if item.get("worker") == self.args.worker:
+                self.note(item["id"], "The previous attempt was cut off before it finished; nothing was published. It will be retried.")
+                self.api("POST", f"/p/{self.project}/api/team/release", {"worker": self.args.worker, "item": item["id"]})
+                self.state["tried"].pop(item["id"], None)
+                log(f"released leftover claim on {item['id']}")
+        self.save()
+
+    def release_changed(self):
+        """True when the host deployed a new release since this worker started (it then exits between tasks)."""
+        return os.path.realpath(sys.argv[0]) != self.started_from
+
     def loop(self):
+        import threading
+        self.started_from = os.path.realpath(sys.argv[0])
+        if threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, self.stop)
         self.api("POST", "/api/workspace/team/join", {"worker": self.args.worker, "kind": "agent"})
         log(f"{self.args.worker} maintaining {self.project} in {self.clone} (publish: {self.args.publish})")
+        self.release_leftovers()
         while True:
+            if self.release_changed() and not self.args.once:
+                log("a new release is live; restarting onto it")
+                return 0
             try:
                 command = self.next_command()
                 if command:
@@ -225,6 +289,9 @@ class Maintainer:
                 # Sleep until a command arrives or the poll interval passes.
                 query = urllib.parse.urlencode({"to": self.args.worker, "timeout": min(self.args.poll, 55)})
                 self.api("GET", f"/api/workspace/commands/wait?{query}")
+            except Interrupted:
+                log("stopped")
+                return 0
             except BoardError as error:
                 log(f"board unavailable: {error}")
                 time.sleep(15)

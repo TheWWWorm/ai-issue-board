@@ -373,7 +373,8 @@ class Host:
             changed_release = release is not None and now_release != release
             release = now_release
             for key, (argv, proc, _) in list(children.items()):
-                if changed_release or wanted.get(key) != argv:
+                # Workers finish their current task and exit by themselves when the release changes.
+                if (changed_release and key == "server") or wanted.get(key) != argv:
                     self.end(proc)
                     del children[key]
             for key, argv in wanted.items():
@@ -382,7 +383,8 @@ class Host:
                     continue
                 if entry and entry[1] and entry[1].poll() is not None and entry[2] is None:
                     log(f"{key} exited with {entry[1].returncode}")
-                    entry[2] = time.monotonic() + (2 if key == "server" else 30)
+                    quick = key == "server" or entry[1].returncode == 0  # a clean exit is a planned restart
+                    entry[2] = time.monotonic() + (2 if quick else 30)
                 if entry and entry[2] and time.monotonic() < entry[2]:
                     continue
                 out = None

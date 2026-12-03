@@ -184,6 +184,9 @@ class Supervisor(unittest.TestCase):
         link = home / "current.tmp"
         link.symlink_to(home / "releases" / "two")
         os.replace(link, home / "current")
-        self.assertEqual(sorted(l.split()[0] for l in lines(4)[2:]), ["two", "two"])
+        # Only the server follows the release at once; workers restart themselves between tasks.
+        self.assertEqual(lines(3)[2].split()[:2], ["two", "--project"])
+        time.sleep(2)
+        self.assertEqual(len(trace.read_text().splitlines()), 3)
         proc.terminate()
         self.assertEqual(proc.wait(20), 0)

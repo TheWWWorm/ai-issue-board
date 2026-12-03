@@ -111,6 +111,38 @@ class MaintainerWorker(unittest.TestCase):
         self.assertEqual(git(self.clone, "log", "-1", "--format=%s"), "Fix the greeting")
 
 
+class StoppingSafely(MaintainerWorker):
+    def test_leftover_claims_are_released_on_start(self):
+        ident = self.board.add_manual("Do nothing yet", "", "feature")["id"]
+        self.board.assign(ident, "board-dev")
+        self.maintain()
+        item = self.board.item(ident)
+        self.assertFalse(item.get("worker"))
+        self.assertTrue(any("cut off" in n["text"] for n in item["notes"]))
+
+    def test_stopping_mid_task_releases_the_claim(self):
+        import os
+        import signal
+        import time
+        slow = self.agent.parent / "slow.py"
+        slow.write_text("import time; time.sleep(60)")
+        ident = self.board.add_manual("Slow work", "", "bug")["id"]
+        proc = subprocess.Popen([sys.executable, str(Path(__file__).parent.parent / "board.py"), "team", "--url", self.url,
+                                 "--worker", "board-dev", "maintain", "--project", "project", "--repo", str(self.origin),
+                                 "--clone", str(self.clone), "--exec", f'"{sys.executable}" "{slow}"'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=os.environ)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not any("Working on this" in n["text"] for n in self.board.item(ident)["notes"]):
+            time.sleep(0.2)
+        proc.send_signal(signal.SIGTERM)
+        self.assertEqual(proc.wait(20), 0, proc.stderr.read())
+        item = self.board.item(ident)
+        self.assertFalse(item.get("worker"))
+        self.assertIn("Interrupted", item["notes"][-2]["text"])
+        self.assertEqual(item["status"], "new")
+
+
 import unittest.mock  # noqa: E402
 
 if __name__ == "__main__":
