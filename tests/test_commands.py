@@ -229,7 +229,7 @@ class McpEndpoint(Host):
         self.assertTrue({"send_command", "wait_for_command", "finish_command", "list_issues"} <= names)
         self.assertTrue({"add_issue_link", "remove_issue_link", "upload_attachment", "attach_issue_files"} <= names)
         self.assertTrue({"similar_issues", "list_bundles", "create_bundle", "edit_bundle", "delete_bundle"} <= names)
-        self.assertTrue({"ask_question", "list_questions", "get_question", "reply_question", "note_question",
+        self.assertTrue({"ask_question", "list_questions", "get_question", "wait_for_answer", "reply_question", "note_question",
                          "close_question", "reopen_question", "attach_question", "detach_question"} <= names)
         self.assertEqual(self.call("/mcp")[0], 405)
 
@@ -395,6 +395,36 @@ class McpEndpoint(Host):
         reply = call("reply_question", id=question["id"], attachments=files)["replies"][-1]
         note = call("note_question", id=question["id"], attachments=files)["replies"][-1]
         self.assertEqual((reply["images"], note["images"], note["asks"]), (files, files, False))
+
+    def test_agents_can_wait_for_owner_answers_and_resume_from_reply_history(self):
+        project = "hub"
+        question = self.tool("ask_question", project=project, title="Which renderer?")["structuredContent"]
+        ident = question["id"]
+        replies = f"/p/{project}/api/questions/{ident}/replies"
+
+        def wait(worker, **args):
+            return self.tool("wait_for_answer", worker=worker, project=project, id=ident,
+                             **args)["structuredContent"]["question"]
+
+        self.tool("note_question", project=project, id=ident, text="Preparing the prototype")
+        self.assertIsNone(wait("win-codex", timeout=0))
+        post = threading.Timer(0.25, self.call, args=(replies, {"text": "Use SVG"}))
+        post.start()
+        try:
+            answer = wait("mac-claude", timeout=3)
+        finally:
+            post.join()
+        self.assertIsNotNone(answer)
+        self.assertEqual(answer["asked_by"], "win-codex")
+        self.assertEqual(answer["replies"][-1]["text"], "Use SVG")
+        self.assertEqual(wait("win-codex", timeout=0), answer)
+
+        after = len(answer["replies"])
+        self.tool("reply_question", project=project, id=ident, text="Which SVG library?")
+        self.assertIsNone(wait("mac-claude", after=after, timeout=0.1))
+        code, answered = self.call(replies, {"text": "Use native SVG"})
+        self.assertEqual(code, 200)
+        self.assertEqual(wait("mac-claude", after=after, timeout=0), answered)
 
     def test_owner_questions_round_trip_between_mcp_and_the_page(self):
         project = "hub"

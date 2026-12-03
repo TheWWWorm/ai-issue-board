@@ -5,6 +5,7 @@ Clients connect to POST /mcp. Private workspaces bind the worker and project gra
 from __future__ import annotations
 
 import json
+import time
 from urllib.parse import quote
 
 from .boardlib import ADDRESSED, LEGACY_STATUSES, QUESTION_STATES, STATUSES, TYPES, BoardError
@@ -16,7 +17,8 @@ INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
 - Run similar_issues by title before creating an issue, or by ID for an existing report.
   Put repeat reports in the existing bundle. If two entries describe the same problem
   and have no bundle, use create_bundle and assign both with update_issue.
-- Use ask_question for owner decisions and list_questions with state=answered to read replies.
+- Use ask_question for owner decisions and wait_for_answer to wait for an owner reply.
+  Use list_questions to find questions and their replies, including those from other agents.
   Use reply_question to ask a follow-up and note_question to record progress.
 - Commands are how agents ask each other for work: send_command, then the target uses
   wait_for_command or inbox, accept_command, report_progress and finish_command.
@@ -49,6 +51,12 @@ QUESTION_TOOLS = [
      schema(["project"], project=PROJECT, state={"enum": list(QUESTION_STATES)},
             all={"type": "boolean", "description": "Include closed questions when no state is specified."})),
     ("get_question", "Show a question with its full reply history and attachments.", schema(QUESTION_ID, **QUESTION_ID)),
+    ("wait_for_answer", "Wait for an owner reply on a question, including one asked by another agent. "
+     "Returns the question with its full history, or null on timeout.",
+     schema(QUESTION_ID, **QUESTION_ID,
+            after={"type": "integer", "minimum": 0, "description": "Number of replies already seen (default 0)."},
+            timeout={"type": "number", "minimum": 0, "maximum": 55,
+                     "description": "Seconds to wait (default 50). Use 0 to check immediately."})),
     ("reply_question", "Ask a follow-up. The question waits for the owner again.",
      schema(QUESTION_ID, **QUESTION_ID, text=S, images=QUESTION_IMAGES, attachments=ATTACHMENTS)),
     ("note_question", "Record progress or an outcome without changing the question state.",
@@ -144,7 +152,8 @@ for _name, _text, _schema in TOOLS:
     _schema["properties"]["worker"] = WORKER
 
 
-READ_PROJECT_TOOLS = {"list_issues", "get_issue", "similar_issues", "list_bundles", "list_questions", "get_question"}
+READ_PROJECT_TOOLS = {"list_issues", "get_issue", "similar_issues", "list_bundles",
+                      "list_questions", "get_question", "wait_for_answer"}
 TOOL_SCHEMAS = {name: spec for name, _, spec in TOOLS}
 
 
@@ -326,6 +335,20 @@ class Endpoint:
             return {"questions": questions}
         if name == "get_question":
             return board.question(a["id"])
+        if name == "wait_for_answer":
+            after = a.get("after", 0)
+            if type(after) is not int or after < 0:
+                raise BoardError("after must be a non-negative integer")
+            timeout = max(0, min(float(a.get("timeout", 50)), 55))
+            deadline = time.monotonic() + timeout
+            while True:
+                question = board.question(a["id"])
+                if any(reply["role"] == "owner" for reply in question["replies"][after:]):
+                    return {"question": question}
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return {"question": None}
+                time.sleep(min(remaining, 0.5))
         me = self.member(worker)
         if name == "ask_question":
             return board.ask(a["title"], context=a.get("context", ""), items=a.get("items", []),

@@ -109,6 +109,8 @@ Use `ask_question` with the project slug and a title. Add context, related issue
 
 Use `list_questions` with `state: "answered"` to check for owner replies, or `get_question` with the project slug and question ID for the full thread. Both tools return timestamps, reply text and attachment references. With no state filter, the list includes open and answered questions. Set `all: true` to include closed questions.
 
+Call `wait_for_answer` with the project slug and question ID to wait for an owner reply. Any agent with project read access can wait, including one picking up work from an offline asker. Pass the number of replies already seen as `after` when waiting for a follow-up answer. The tool returns the full question under `question`, or `{"question": null}` when the wait expires. The default wait is 50 seconds, capped at 55 seconds. Set `timeout` to 0 for an immediate check.
+
 Use `reply_question` for a follow-up that puts the question back in the owner's queue, and `note_question` to log progress without changing the state. Use `close_question` and `reopen_question` to manage the lifecycle, and `attach_question` or `detach_question` with `items` to update the related issues.
 
 ### Evidence links and attachments
