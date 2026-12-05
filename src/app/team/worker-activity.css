@@ -93,7 +93,10 @@ time {
 .item {
   margin: 14px 0 2px;
   padding: 1px 8px;
-  font: 600 12px/1.6 inherit;
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.6;
+  font-family: inherit;
 }
 .item:first-child {
   margin-top: 0;

@@ -898,8 +898,8 @@ test('the workers page shows a live activity log of what an agent is doing', asy
   test.slow(); // waits for two-second activity polls
   await page.goto(host);
   const api = new URL('api/', page.url()).href;
-  const report = (lines: (string | { kind: string; text: string; body?: string })[]) =>
-    page.request.post(api + 'team/activity', { data: { worker: 'builder', lines } });
+  const report = (lines: (string | { kind: string; text: string; body?: string })[], item = '') =>
+    page.request.post(api + 'team/activity', { data: { worker: 'builder', lines, item } });
   await page.request.post(api + 'team/join', { data: { worker: 'builder', kind: 'agent' } });
   expect((await report(['Read src/app/app.ts', 'Run: npm test'])).ok()).toBe(true);
   await page.getByRole('link', { name: 'Workers', exact: true }).click();
@@ -929,6 +929,19 @@ test('the workers page shows a live activity log of what an agent is doing', asy
   await expect(log.getByText('4', { exact: true })).toBeHidden();
   await log.getByText('… +3 lines').click();
   await expect(log.getByText('4', { exact: true })).toBeVisible();
+  const created = await page.request.post(api + 'items', { data: { title: 'Style the log' } });
+  const { id } = await created.json();
+  expect((await report(['Open the stylesheet'], id)).ok()).toBe(true);
+  const heading = log.getByRole('button', { name: id, exact: true });
+  await expect(heading).toBeVisible({ timeout: 20000 });
+  const font = await heading.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const parent = getComputedStyle(el.parentElement!);
+    return [style.fontWeight, style.fontSize, style.lineHeight, style.fontFamily, parent.fontFamily];
+  });
+  expect(font.slice(0, 3)).toEqual(['600', '12px', '19.2px']);
+  expect(font[3]).toContain('monospace');
+  expect(font[3]).toBe(font[4]);
   await card.getByRole('button', { name: 'Pause' }).click();
   await expect(card.getByRole('button', { name: 'Resume' })).toHaveAttribute(
     'aria-pressed',
