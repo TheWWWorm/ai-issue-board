@@ -26,7 +26,8 @@ RULES = """Rules for this task:
 - Run the project's checks if you can ({checks}). Do NOT commit, push, or change git settings: the maintainer
   commits, re-runs the checks and publishes your change after you finish.
 - If the request is unclear, unsafe, a duplicate or needs the owner's decision, change nothing and explain why.
-- End with a short summary. Its first line becomes the commit subject (imperative mood, under 72 characters)."""
+- End with a short summary of what you changed and why, then a last line of the form
+  `Subject: <commit subject>` (imperative mood, under 72 characters, for example `Subject: Fix the heading font`)."""
 
 # Added when the agent has the board's MCP tools ("board" server): it then works with the other agents, not alone.
 BOARD_RULES = """
@@ -61,6 +62,16 @@ def fingerprint(item):
     """Changes when someone adds a note or edits the issue; our own notes are recorded after the attempt."""
     notes = item["notes_count"] if "notes_count" in item else len(item.get("notes", []))
     return f"{notes}|{item.get('priority')}|{item['title']}"
+
+
+def commit_subject(summary):
+    """The agent's `Subject:` line, if it gave one that fits a commit subject."""
+    for line in reversed(summary.splitlines()):
+        text = line.strip().strip("*`_ ")
+        if text.lower().startswith("subject:"):
+            subject = text[8:].strip().strip("`*_ ").rstrip(".")
+            return subject if 0 < len(subject) <= 72 else ""
+    return ""
 
 
 def log(message):
@@ -265,7 +276,7 @@ class Maintainer:
         if not self.git("status", "--porcelain"):
             self.say("The agent changed no files")
             return None
-        subject = next((line.strip("# *`").strip() for line in summary.splitlines() if line.strip()), "")[:72] or f"Resolve {ident}"
+        subject = commit_subject(summary) or clip(title, 72) or f"Resolve {ident}"
         changed = self.git("status", "--porcelain").splitlines()
         self.say(f"Committing {len(changed)} changed file(s): " + clip(", ".join(line.split(None, 1)[-1] for line in changed), 400))
         self.git("add", "-A")

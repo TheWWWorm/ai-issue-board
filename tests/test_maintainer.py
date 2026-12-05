@@ -18,7 +18,7 @@ if "Do nothing" in task:
     print("Nothing to change: this needs the owner's decision")
 else:
     pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
-    print("Fix the greeting\\n\\nChanged CHANGELOG.md.")
+    print("I changed CHANGELOG.md so the greeting reads correctly, and checked it.\\n\\nSubject: Fix the greeting")
 """
 
 # Speaks Claude Code's stream-json format: steps, then a result carrying the summary.
@@ -38,7 +38,7 @@ pathlib.Path("README.md").write_text("hello again\\n")
 emit({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t3", "name": "Edit",
       "input": {"file_path": root + "/CHANGELOG.md", "old_string": "old", "new_string": "fixed"}}]}})
 emit({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t3", "content": "ok"}]}})
-emit({"type": "result", "subtype": "success", "num_turns": 3, "duration_ms": 65000, "result": "Fix the greeting\\n\\nChanged CHANGELOG.md."})
+emit({"type": "result", "subtype": "success", "num_turns": 3, "duration_ms": 65000, "result": "Changed CHANGELOG.md.\\n\\nSubject: Fix the greeting"})
 """
 
 
@@ -52,7 +52,7 @@ request = urllib.request.Request(server["url"], json.dumps(call).encode(), {"Con
 assert not json.load(urllib.request.urlopen(request))["result"].get("isError")
 pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
 seen = [word for word in ("create_issue", "send_message", "ai-issue-board", "at most 4") if word in task]
-print("Fix the greeting\\n\\nrules: " + " ".join(seen))
+print("rules: " + " ".join(seen) + "\\nSubject: Fix the greeting")
 """
 
 # Fixes the issue; asked to resolve a conflict, keeps both sides.
@@ -64,7 +64,7 @@ if "conflicts in" in task:
     print("Keep both changelog lines")
 else:
     pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
-    print("Fix the greeting")
+    print("Subject: Fix the greeting")
 """
 
 PARALLEL_WORKER = """import pathlib, subprocess, sys
@@ -195,13 +195,20 @@ class MaintainerWorker(Fixture):
                               "pathlib.Path('CHANGELOG.md').write_text('fixed\\n')\n"
                               "subprocess.run(['git', 'add', '-A'], check=True)\n"
                               "subprocess.run(['git', 'commit', '-qm', 'agent commit'], check=True)\n"
-                              "print('Fix the greeting')\n")
+                              "print('**Subject:** `Fix the greeting`')\n")
         ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
         code, err = self.maintain("--publish", "main", "--check", f'"{sys.executable}" -c "pass"')
         self.assertEqual(code, 0, err)
         self.assertEqual(self.board.item(ident)["status"], "fixed")
         self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Fix the greeting")
         self.assertEqual(git(self.origin, "show", "main:CHANGELOG.md"), "fixed")
+
+    def test_without_a_subject_line_the_commit_is_named_after_the_issue(self):
+        self.agent.write_text("import pathlib, sys\nsys.stdin.read()\npathlib.Path('CHANGELOG.md').write_text('fixed')\n"
+                              "print('I added an author filter to MCP list_issues, to GET /api/items and the CLI list')\n")
+        self.board.add_manual("Greeting is wrong", "", "bug")
+        self.maintain("--publish", "main")
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Greeting is wrong")
 
     def test_notes_are_added_to_the_agent_rules(self):
         self.agent.write_text("import sys\nprint('Nothing to change: ' + ('SANDBOX-HINT' in sys.stdin.read()) * 'saw the note')\n")
