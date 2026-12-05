@@ -1,0 +1,42 @@
+<section class="panel" aria-labelledby="remote-worker-title">
+  <h2 id="remote-worker-title">Run a worker on another machine</h2>
+  @if (recipe()?.repo; as repo) {
+    <p>
+      Workers for this project clone <span class="code">{{ repo }}</span>, run
+      {{ recipe()!.checks.length || 'no' }} {{ recipe()!.checks.length === 1 ? 'check' : 'checks' }}
+      and publish passing changes ({{ publishing() }}).
+    </p>
+    @if (recipe()!.checks.length) {
+      <ul class="checks">
+        @for (c of recipe()!.checks; track $index) {
+          <li><code>{{ c }}</code></li>
+        }
+      </ul>
+    }
+  } @else {
+    <p class="muted">
+      This project has no worker recipe yet. The agent you ask will offer to write one from the project's
+      README and CI, and confirm it with its user.
+    </p>
+  }
+  <p class="muted">
+    The agent you choose sets itself up from <a [href]="'worker-setup.md'" target="_blank">these steps</a>
+    and reports back. It asks its user before installing anything.
+  </p>
+  <form class="row ask" (ngSubmit)="ask()">
+    <label
+      >Agent
+      <select name="agent" [(ngModel)]="agent" required>
+        <option value="" disabled>Choose an agent</option>
+        @for (a of agents(); track a) {
+          <option [value]="a">{{ a }}</option>
+        }
+      </select></label
+    >
+    <button class="primary" [disabled]="busy || !agent || !store.joined()">Send setup request</button>
+  </form>
+  @if (!store.joined()) {
+    <p class="muted">Join the workspace to send requests.</p>
+  }
+  <p class="muted" role="status">{{ status() }}</p>
+</section>

@@ -799,6 +799,26 @@ class Board:
         minutes = self.config().get("github", {}).get("sync_minutes")
         return default if minutes is None else minutes
 
+    def worker_recipe(self) -> dict:
+        """How a machine runs an unattended worker for this project (see worker_setup)."""
+        from .worker_setup import clean_recipe
+        stored = self.config().get("worker")
+        try:
+            return clean_recipe(stored) if isinstance(stored, dict) else clean_recipe({})
+        except BoardError:
+            return clean_recipe({})
+
+    def save_worker_recipe(self, recipe) -> dict:
+        from .worker_setup import clean_recipe
+        recipe = clean_recipe(recipe)
+        with self._write_lock():
+            config = {k: v for k, v in self.config().items() if k != "worker"}
+            if recipe["repo"]:
+                config["worker"] = recipe
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            self._replace(self.config_path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
+        return recipe
+
     def github_settings(self) -> dict:
         github = self.config().get("github", {})
         return {"repo": github.get("repo", ""), "sync_minutes": github.get("sync_minutes"),

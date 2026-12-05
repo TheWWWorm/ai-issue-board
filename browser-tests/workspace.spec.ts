@@ -981,3 +981,34 @@ test('the author filter lists distinct authors and combines with other filters',
   await expect(author).toHaveValue('');
   await expect(page.locator('tbody tr').filter({ hasText: 'Filed by' })).toHaveCount(3);
 });
+
+test('the workers page asks an agent on another machine to set up a worker', async ({ host, page }) => {
+  await page.addInitScript(() => localStorage.setItem('issue-lab.worker', 'morgan'));
+  await page.goto(host);
+  const api = new URL('api/', page.url()).href;
+  await page.request.post(api + 'workspace/team/join', { data: { worker: 'morgan', kind: 'human' } });
+  await page.request.post(api + 'workspace/team/join', {
+    data: { worker: 'office-pc-claude', kind: 'agent' },
+  });
+  const saved = await page.request.patch(api + 'worker', {
+    data: { repo: 'https://github.com/example/game.git', publish: 'main', checks: ['npm test'] },
+  });
+  expect(saved.ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('link', { name: 'Workers', exact: true }).click();
+  const section = page.getByRole('region', { name: 'Run a worker on another machine' });
+  await expect(section.getByText('npm test', { exact: true })).toBeVisible();
+  await expect(section.getByText('pushed to main')).toBeVisible();
+  await expect(section.getByRole('link', { name: 'these steps' })).toHaveAttribute(
+    'href',
+    'worker-setup.md',
+  );
+  await section.getByLabel('Agent').selectOption('office-pc-claude');
+  await section.getByRole('button', { name: 'Send setup request' }).click();
+  await expect(section.getByRole('status')).toContainText('Sent command #');
+  const commands = await (
+    await page.request.get(api + 'workspace/commands?to=office-pc-claude')
+  ).json();
+  expect(commands[0].author).toBe('morgan');
+  expect(commands[0].text).toContain('worker_setup tool');
+});

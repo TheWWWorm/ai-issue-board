@@ -273,6 +273,29 @@ gh api meta --jq '.ssh_keys[]' | sed 's/^/github.com /' > ~/AIBoard/keys/known_h
 
 Then add `--push-url git@github.com:OWNER/REPO.git --ssh-key ~/AIBoard/keys/board-dev` to the worker. The maintainer fetches over HTTPS. It pushes over SSH with that key, checking GitHub's server against the pinned `known_hosts`. Revoke the key under the repository's Settings → Deploy keys.
 
+## Workers on other machines
+
+Any connected machine can run workers for a project. Its agent sets the worker up itself when asked:
+
+1. **Store the project's worker recipe once:**
+   - the repository, and where passing changes go;
+   - the setup and check commands;
+   - what a machine needs, for example Godot or game files;
+   - notes for the agent, and the domains its sandbox may reach.
+   
+   Ask any connected agent to write it from the project's README and CI with the `set_worker_recipe` tool, or `PATCH /p/PROJECT/api/worker`.
+2. **Ask a machine.** On **Workers → Run a worker on another machine**, choose that machine's agent and send the request. The agent can also be asked in chat or with a command: *"Set up a worker for project SLUG on your machine: call the board's worker_setup tool with project SLUG and follow its steps."*
+3. **The agent follows `/p/PROJECT/worker-setup.md`.** It asks its user before it installs anything, before anything that needs their sign-in, and before it starts a background service. The steps:
+   1. check what the machine needs, and pick a handle such as `office-pc-demiurges-1`;
+   2. download the board's CLI from the host (`/board-cli.zip`);
+   3. give the worker its own Claude Code setup. Its token lives in a private `worker.env` that only the agent's environment gets;
+   4. write the worker's arguments to a file, one per line, which `board.py @worker.args` reads;
+   5. run the checks once on a clean clone;
+   6. start a launcher at logon: a scheduled task on Windows, a LaunchAgent on macOS or a user service on Linux;
+   7. report back.
+
+On macOS, Linux and WSL the agent works inside Claude Code's sandbox, as on the host. Claude Code's sandbox does not run on native Windows, so there the agent may run only the project's checks and does everything else with its file tools. With `--follow-host` the worker exits between tasks when the host deploys new code, and its launcher downloads the new CLI and starts it again. Each worker claims different issues, so several machines can work one project at once. Conflicting changes are replayed and resolved as described above.
+
 ## Letting an agent act on commands
 
 For commands that don't need a clone, `team listen` hands each accepted command to a local agent CLI and posts its output as the result:

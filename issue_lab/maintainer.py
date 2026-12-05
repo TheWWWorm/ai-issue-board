@@ -74,6 +74,25 @@ def commit_subject(summary):
     return ""
 
 
+def read_env_file(path):
+    """KEY=VALUE lines for the agent's environment (tokens stay in a private file, not in arguments)."""
+    found = {}
+    for line in Path(path).expanduser().read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            found[key.strip()] = value.strip().strip('"').strip("'")
+    return found
+
+
+def executable(argv):
+    """On Windows, find claude.cmd or npm.cmd for a bare command name; elsewhere leave it to the OS."""
+    if os.name == "nt" and argv:
+        import shutil
+        argv = [shutil.which(argv[0]) or argv[0], *argv[1:]]
+    return argv
+
+
 def log(message):
     print(time.strftime("%Y-%m-%dT%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
@@ -82,7 +101,8 @@ class Maintainer:
     def __init__(self, args, request):
         self.args, self.request = args, request
         self.project, self.clone = args.project, Path(args.clone).expanduser().resolve()
-        self.program = shlex.split(args.program)
+        self.program = shlex.split(args.program, posix=True)
+        self.agent_env = read_env_file(args.env_file) if getattr(args, "env_file", None) else {}
         # {board_mcp_config} or {board_mcp_url} in --exec give the agent its own connection to the board.
         self.board_tools = any("{board_mcp_" in part for part in self.program)
         self.checks = [shlex.split(c) for c in args.check]
@@ -110,7 +130,7 @@ class Maintainer:
         if not quiet:
             self.say("Run: " + shown)
         started = time.monotonic()
-        done = subprocess.run(list(map(str, argv)), cwd=self.clone, capture_output=True, text=True, timeout=timeout,
+        done = subprocess.run(executable(list(map(str, argv))), cwd=self.clone, capture_output=True, text=True, timeout=timeout,
                               encoding="utf-8", errors="replace")
         if not quiet:
             took = f"{time.monotonic() - started:.0f} s"
@@ -171,7 +191,7 @@ class Maintainer:
 
     def secrets(self):
         """Values that must never be published: this worker's tokens and keys, as names and values."""
-        found = [(name, value) for name, value in os.environ.items()
+        found = [(name, value) for name, value in {**os.environ, **self.agent_env}.items()
                  if any(word in name.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "API_KEY")) and len(value) >= 16]
         if self.args.ssh_key:
             key = Path(self.args.ssh_key).expanduser()
@@ -234,7 +254,7 @@ class Maintainer:
         self.say(f"Handing the task to the agent ({name})")
         output = AgentOutput(self.say, str(self.clone))
         import threading
-        proc = subprocess.Popen(self.command_line(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(executable(self.command_line()), env={**os.environ, **self.agent_env}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 cwd=self.clone, text=True, encoding="utf-8", errors="replace", bufsize=1,
                                 start_new_session=os.name != "nt")
         readers = [threading.Thread(target=lambda stream=stream, handle=handle: [handle(line) for line in stream], daemon=True)
@@ -447,12 +467,21 @@ class Maintainer:
         self.save()
 
     def release_changed(self):
-        """True when the host deployed a new release since this worker started (it then exits between tasks)."""
+        """True when the host deployed a new release since this worker started (it then exits between tasks).
+
+        On the host the release folder changes; elsewhere (--follow-host) the host's CLI version does."""
+        if getattr(self.args, "follow_host", False):
+            try:
+                return self.api("GET", "/api/cli-version").get("version") != self.host_version
+            except BoardError:
+                return False
         return os.path.realpath(sys.argv[0]) != self.started_from
 
     def loop(self):
         import threading
         self.started_from = os.path.realpath(sys.argv[0])
+        if getattr(self.args, "follow_host", False):
+            self.host_version = self.api("GET", "/api/cli-version").get("version")
         if threading.current_thread() is threading.main_thread():
             signal.signal(signal.SIGTERM, self.stop)
         self.api("POST", "/api/workspace/team/join", {"worker": self.args.worker, "kind": "agent"})
@@ -516,6 +545,9 @@ def maintain_args(actions):
     m.add_argument("--ssh-key", help="private key for pushing over SSH; known_hosts beside it pins the server")
     m.add_argument("--max-filed", type=int, default=5,
                    help="open issues the agent may have filed through its board tools (default 5)")
+    m.add_argument("--env-file", help="KEY=VALUE lines added to the agent's environment, for example its token")
+    m.add_argument("--follow-host", action="store_true",
+                   help="exit between tasks when the host's CLI version changes (for workers on other machines)")
     m.add_argument("--note", action="append", default=[],
                    help="extra rule for the agent, for example how to run checks in its sandbox (repeatable)")
     m.add_argument("--setup", action="append", default=[], help="command run in the clone before the agent (repeatable)")

@@ -52,7 +52,8 @@ def main(argv=None, board: Board | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser = argparse.ArgumentParser(prog="board.py", description=__doc__.split("\n\n")[0])
+    # @FILE reads arguments from FILE, one per line: how remote workers keep long commands without shell quoting.
+    parser = argparse.ArgumentParser(prog="board.py", description=__doc__.split("\n\n")[0], fromfile_prefix_chars="@")
     parser.add_argument("--project", type=Path, default=Path.cwd(), help="project containing the task data")
     parser.add_argument("--url", dest="server_url", help="project server URL for list, show, note, set and export")
     sub = parser.add_subparsers(dest="command", required=True)

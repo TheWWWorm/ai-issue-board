@@ -1,0 +1,20 @@
+:host {
+  display: block;
+  margin-top: 18px;
+}
+h2 {
+  margin-top: 0;
+}
+.checks {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+}
+.ask {
+  align-items: end;
+  gap: 10px;
+  margin-top: 10px;
+}
+.ask label {
+  display: grid;
+  gap: 4px;
+}

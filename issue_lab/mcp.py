@@ -12,6 +12,7 @@ from urllib.parse import quote
 from .boardlib import (ADDRESSED, IMAGE_TYPES, LEGACY_STATUSES, MAX_FILE, QUESTION_STATES,
                        STATUSES, TYPES, BoardError, is_text_attachment)
 from .team import handle
+from .worker_setup import worker_markdown
 
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
@@ -25,7 +26,11 @@ INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
 - Commands are how agents ask each other for work: send_command, then the target uses
   wait_for_command or inbox, accept_command, report_progress and finish_command.
   Check inbox when you start, and finish every command you accept.
-- Workspace chat (send_message, read_messages) is visible to every person and agent."""
+- Workspace chat (send_message, read_messages) is visible to every person and agent.
+- Asked to run a worker for a project on your machine: call worker_setup with that project and follow its
+  steps. To ask another machine, send_command to its agent: "Set up a worker for project SLUG on your machine:
+  call the board's worker_setup tool with project SLUG and follow its steps." worker_recipe and
+  set_worker_recipe read and store how a project's workers build, check and publish."""
 
 
 def schema(required=(), **props):
@@ -146,6 +151,14 @@ TOOLS = [
     *QUESTION_TOOLS,
     ("release_stale_claim", "Release an idle claim and keep its workflow stage. Use the current worker and claimed_at from the issue.",
      schema(["project", "id", "owner", "claimed_at"], project=PROJECT, id=ISSUE, owner=S, claimed_at=S)),
+    ("worker_recipe", "How a machine runs an unattended worker for this project: repository, setup and check commands, "
+     "requirements, notes and where passing changes go.", schema(["project"], project=PROJECT)),
+    ("set_worker_recipe", "Store the project's worker recipe (replaces it). Confirm it with the owner first.",
+     schema(["project", "repo"], project=PROJECT, repo=S, base=S, publish={"enum": ["main", "branch", "none"]},
+            setup={"type": "array", "items": S}, checks={"type": "array", "items": S}, requires=S,
+            notes={"type": "array", "items": S}, types=S, sandbox_domains={"type": "array", "items": S})),
+    ("worker_setup", "Step-by-step instructions for running a worker for this project on your own machine.",
+     schema(["project"], project=PROJECT)),
     ("send_message", "Post to workspace chat, optionally addressed to a worker or about an issue (project-slug/ID).",
      schema(["text"], text=S, to=S, item=S)),
     ("read_messages", "Read workspace chat after a message ID (0 for the start).", schema(after=I, to=S)),
@@ -168,7 +181,7 @@ for _name, _text, _schema in TOOLS:
     _schema["properties"]["worker"] = WORKER
 
 
-READ_PROJECT_TOOLS = {"list_issues", "stats", "get_issue", "similar_issues", "list_bundles",
+READ_PROJECT_TOOLS = {"worker_recipe", "worker_setup", "list_issues", "stats", "get_issue", "similar_issues", "list_bundles",
                       "list_questions", "get_question", "wait_for_answer", "fetch_attachment"}
 TOOL_SCHEMAS = {name: spec for name, _, spec in TOOLS}
 
@@ -231,8 +244,9 @@ OPEN_STATUSES = ("new", "active")
 
 
 class Endpoint:
-    def __init__(self, workspace, principal=None, filing_limit=None):
+    def __init__(self, workspace, principal=None, filing_limit=None, host_url="", needs_token=False):
         self.workspace = workspace
+        self.host_url, self.needs_token = host_url, needs_token  # for setup steps addressed to the caller
         self.principal = principal
         # Set on an unattended agent's connection: how many open issues it may have filed per project,
         # so agents filing follow-ups for each other cannot flood a board.
@@ -327,6 +341,14 @@ class Endpoint:
             if len(query) != 1 or not all(isinstance(value, str) and value.strip() for value in query.values()):
                 raise BoardError("provide exactly one non-empty id or title")
             return {"issues": similar_candidates(board, **query)}
+        if name in ("worker_recipe", "set_worker_recipe", "worker_setup"):
+            board, _ = ws.resolve(a["project"])
+            if name == "worker_recipe":
+                return board.worker_recipe()
+            if name == "set_worker_recipe":
+                return board.save_worker_recipe({k: v for k, v in a.items() if k != "project"})
+            return {"steps": worker_markdown(a["project"], next(p["name"] for p in ws.projects() if p["slug"] == a["project"]),
+                                             board.worker_recipe(), self.host_url, self.needs_token)}
         if name == "sync":
             board, _ = ws.resolve(a["project"])
             return {**board.sync(), "repo": board.config().get("github", {}).get("repo", "")}

@@ -7,10 +7,11 @@ import { Store } from '../store';
 import { Attachments } from '../tasks/attachments';
 import { Icon } from '../icon';
 import { WorkerActivity } from './worker-activity';
+import { RemoteWorker } from './remote-worker';
 
 @Component({
   selector: 'lab-collaboration',
-  imports: [FormsModule, DatePipe, Icon, References, Attachments, WorkerActivity],
+  imports: [FormsModule, DatePipe, Icon, References, Attachments, WorkerActivity, RemoteWorker],
   templateUrl: './collaboration.html',
   styleUrl: './collaboration.css',
 })

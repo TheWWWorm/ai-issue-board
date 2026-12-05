@@ -262,6 +262,32 @@ class MaintainerWorker(Fixture):
         self.assertIn("conflict markers are left in CHANGELOG.md", item["notes"][-2]["text"])
         self.assertFalse((self.clone / ".git" / "rebase-merge").exists())
 
+    def test_the_env_file_reaches_only_the_agent_and_its_secrets_are_never_published(self):
+        env = self.clone.parent.parent / "worker.env"
+        env.write_text("# the worker's own setup\nCLAUDE_CONFIG_DIR=/tmp/worker-home\nCLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-abcdefghijklmnop\n")
+        self.agent.write_text("import os, pathlib, sys\nsys.stdin.read()\n"
+                              "pathlib.Path('CHANGELOG.md').write_text(os.environ['CLAUDE_CONFIG_DIR'] + ' ' + os.environ['CLAUDE_CODE_OAUTH_TOKEN'])\n"
+                              "print('Subject: Record the setup')\n")
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        before = git(self.origin, "rev-parse", "main")
+        self.assertNotIn("CLAUDE_CONFIG_DIR", os.environ)
+        self.maintain("--publish", "main", "--env-file", str(env))
+        self.assertEqual(git(self.origin, "rev-parse", "main"), before)
+        note = self.board.item(ident)["notes"][-2]["text"]
+        self.assertIn("Refused to publish", note)
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", note)
+        self.assertNotIn("abcdefghijklmnop", note)
+
+    def test_a_worker_on_another_machine_exits_when_the_host_changes_release(self):
+        versions = iter(["v1", "v2"])
+        with unittest.mock.patch("issue_lab.server.cli_version", lambda: next(versions, "v2")):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = main(["team", "--url", self.url, "--worker", "board-dev", "maintain", "--project", "project",
+                             "--repo", str(self.origin), "--clone", str(self.clone), "--exec", "unused", "--follow-host"])
+        self.assertEqual(code, 0)
+        self.assertIn("a new release is live", err.getvalue())
+
     def test_local_publish_keeps_commits_in_the_clone(self):
         self.board.add_manual("Greeting is wrong", "", "bug")
         before = git(self.origin, "rev-parse", "main")

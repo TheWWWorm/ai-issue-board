@@ -22,6 +22,7 @@ from .boardlib import STATUSES, canon_status
 from .team import Conflict, handle
 from .workspace import Workspace
 from .mcp import Endpoint
+from .worker_setup import cli_version, cli_zip, worker_markdown
 from .connect import connect_page, places, setup_markdown
 
 DIST = HERE.parent / "dist" / "issue-lab" / "browser"
@@ -258,7 +259,10 @@ class Handler(BaseHTTPRequestHandler):
         limit = query.get("filing_limit", [""])[0]
         if limit and not limit.isdigit():
             raise BoardError("filing_limit must be a whole number")
-        endpoint = Endpoint(self.workspace, self.principal, int(limit) if limit else None)
+        on_host = self.local()
+        where = places(self.server.server_address[1], bool(self.access or self.token or self.networks), on_host)
+        needs_token = bool(self.access) or not (on_host or self.trusted_network())
+        endpoint = Endpoint(self.workspace, self.principal, int(limit) if limit else None, where["url"], needs_token)
         if isinstance(message, list):
             answers = [a for a in (endpoint.respond(m, worker) for m in message) if a is not None]
         else:
@@ -334,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.team.route(method, parts[2:], query, self.payload)
         if method == "GET" and parts == ["classic"]:
             return self.reply(200, (HERE / "classic.html").read_bytes(), "text/html; charset=utf-8")
-        if method == "GET" and (not parts or parts[0] not in ("api", "images", "file", "files")):
+        if method == "GET" and (not parts or parts[0] not in ("api", "images", "file", "files", "board-cli.zip", "worker-setup.md")):
             asset = DIST.joinpath(*(parts or ["index.html"])).resolve()
             if not asset.is_relative_to(DIST.resolve()) or not asset.is_file():
                 if not parts:
@@ -344,6 +348,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, asset.read_bytes(), kind)
         if method == "GET" and parts == ["file"]:
             return self.file_page(query.get("path", [""])[0])
+        if method == "GET" and not self.scoped and parts == ["board-cli.zip"]:
+            return self.reply(200, cli_zip(), "application/zip", 'attachment; filename="board-cli.zip"')
+        if method == "GET" and not self.scoped and parts == ["api", "cli-version"]:
+            return {"version": cli_version()}
+        if method == "GET" and parts == ["worker-setup.md"]:
+            on_host = self.local()
+            needs_token = bool(self.access) or not (on_host or self.trusted_network())
+            where = places(self.server.server_address[1], bool(self.access or self.token or self.networks), on_host)
+            name = next(p["name"] for p in self.workspace.projects() if p["slug"] == key)
+            text = worker_markdown(key, name, board.worker_recipe(), where["url"], needs_token)
+            return self.reply(200, text.encode("utf-8"), "text/markdown; charset=utf-8")
         if method == "GET" and len(parts) == 2 and parts[0] == "images":
             path = board.image_path(parts[1])
             return self.reply(200, path.read_bytes(), IMAGE_TYPES[path.suffix[1:]])
@@ -382,6 +397,11 @@ class Handler(BaseHTTPRequestHandler):
                 return board.save_records(body.get("records"), body.get("version"), self.workspace.private_path)
         if method == "POST" and rest == ["sources", "refresh"]:
             return board.refresh_records()
+        if rest == ["worker"]:
+            if method == "GET":
+                return board.worker_recipe()
+            if method == "PATCH":  # replaces the whole recipe
+                return board.save_worker_recipe(self.payload())
         if rest == ["github"]:
             if method == "GET":
                 return board.github_settings()
