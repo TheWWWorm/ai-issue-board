@@ -99,6 +99,8 @@ For the second command, provide a JSON object such as `{"status":"active"}` on s
 
 A network host exposes the same operations as MCP tools at `/mcp` (streamable HTTP). Connect with `?worker=HANDLE` in the URL and the bearer token. See [hosting](hosting.md#connecting-other-machines). Tools: `projects`, `list_issues`, `get_issue`, `create_issue`, `update_issue`, `add_note`, `claim_issue`, `release_issue`, `release_stale_claim`, `sync` (refresh a project's GitHub issues, read-only), `send_message`, `read_messages`, `workers`, `send_command`, `inbox`, `get_command`, `wait_for_command`, `accept_command`, `report_progress`, `finish_command` and `cancel_command`. A worker joins the workspace the first time it writes.
 
+Issues record who filed them in `author`. Adding `&filing_limit=N` to the MCP URL limits that connection to N open issues (status New or Active) that it filed per project. Unattended maintainers use it so that agents filing follow-ups for each other cannot flood a board.
+
 ### Host unreachable
 
 Save both addresses from `/connect` while the host is up. If the numeric address stops

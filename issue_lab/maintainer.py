@@ -28,6 +28,30 @@ RULES = """Rules for this task:
 - If the request is unclear, unsafe, a duplicate or needs the owner's decision, change nothing and explain why.
 - End with a short summary. Its first line becomes the commit subject (imperative mood, under 72 characters)."""
 
+# Added when the agent has the board's MCP tools ("board" server): it then works with the other agents, not alone.
+BOARD_RULES = """
+- You are {worker} on the AI Issue Board, through the `board` MCP tools. Other agents work this project in parallel
+  and each publishes small, separate changes, so keep yours to this task.
+- Work that is separate from this task, or too large for it: run similar_issues, then create_issue on project
+  {project} with enough context for another agent to do it alone. Do that instead of leaving TODOs.
+  You may have at most {limit} open issues that you filed.
+- Tell the others what they need to know, with send_message and item {item}: a change to how the project is set up,
+  built or tested, a trap they will hit, or a decision you made that affects other work. Skip routine progress.
+- Hand work to a specific worker with send_command only when it needs that worker, for example its machine.
+- If AI Issue Board itself lacks something that would have helped you, file it with create_issue on project
+  ai-issue-board.
+- If the request needs the owner's decision, use ask_question on project {project} and change nothing."""
+
+CONFLICT_TASK = """While publishing {about}, {base} moved on, and replaying the change onto it conflicts in:
+{files}
+
+The rebase is paused. Resolve every conflict in those files so they keep both {base}'s new changes and the intent of
+the change being published, then remove all conflict markers. Run the project's checks if you can.
+Do not run git commands that change history or the index (commit, rebase, merge, checkout, reset, stash, add):
+the maintainer continues the rebase and checks everything again after you finish."""
+
+CONFLICT_MARKERS = ("<<<<<<< ", ">>>>>>> ")
+
 
 class Interrupted(Exception):
     """The worker is being stopped (host restart or config change); the current attempt is abandoned."""
@@ -48,6 +72,8 @@ class Maintainer:
         self.args, self.request = args, request
         self.project, self.clone = args.project, Path(args.clone).expanduser().resolve()
         self.program = shlex.split(args.program)
+        # {board_mcp_config} or {board_mcp_url} in --exec give the agent its own connection to the board.
+        self.board_tools = any("{board_mcp_" in part for part in self.program)
         self.checks = [shlex.split(c) for c in args.check]
         self.allowed = {n.strip().lower() for n in args.allow_from.split(",") if n.strip()}
         self.state_path = self.clone.parent / f".{self.clone.name}.maintainer.json"
@@ -165,16 +191,39 @@ class Maintainer:
                 command += f" -o UserKnownHostsFile={shlex.quote(str(known))} -o StrictHostKeyChecking=yes"
             self.git("config", "core.sshCommand", command)
 
-    def ask_agent(self, task, branch):
+    def board_connection(self):
+        """The agent's MCP address for this board, and a config file naming it (outside the clone, private)."""
+        query = urllib.parse.urlencode({"worker": self.args.worker, "filing_limit": self.args.max_filed})
+        url = f"{self.args.url.rstrip('/')}/mcp?{query}"
+        server = {"type": "http", "url": url}
+        if getattr(self.args, "token", None):
+            server["headers"] = {"Authorization": "Bearer " + self.args.token}
+        path = self.clone.parent / f".{self.clone.name}.board-mcp.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump({"mcpServers": {"board": server}}, stream, indent=1)
+        return url, path
+
+    def command_line(self):
+        if not self.board_tools:
+            return self.program
+        url, path = self.board_connection()
+        return [part.replace("{board_mcp_config}", str(path)).replace("{board_mcp_url}", url) for part in self.program]
+
+    def ask_agent(self, task, branch, item=""):
         rules = RULES.format(repo=self.args.repo, clone=self.clone, branch=branch,
                              checks=", ".join(" ".join(c) for c in self.checks) or "none configured")
+        if self.board_tools:
+            rules += BOARD_RULES.format(worker=self.args.worker, project=self.project, limit=self.args.max_filed,
+                                        item=item or f"{self.project}/-")
         rules += "".join(f"\n- {note}" for note in getattr(self.args, "note", None) or [])
         prompt = f"{task}\n\n{rules}\n"
         name = next((Path(a).name for a in self.program if a != "env" and "=" not in a), "agent")
         self.say(f"Handing the task to the agent ({name})")
         output = AgentOutput(self.say, str(self.clone))
         import threading
-        proc = subprocess.Popen(self.program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(self.command_line(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 cwd=self.clone, text=True, encoding="utf-8", errors="replace", bufsize=1,
                                 start_new_session=os.name != "nt")
         readers = [threading.Thread(target=lambda stream=stream, handle=handle: [handle(line) for line in stream], daemon=True)
@@ -231,17 +280,57 @@ class Maintainer:
         if self.args.publish == "branch":
             self.git("push", "-q", "--force-with-lease", "origin", f"HEAD:refs/heads/{branch}")
             return f"pushed {commit[:12]} to branch {branch}"
-        # main: only fast-forward; if main moved meanwhile, rebase once and re-run the checks.
-        pushed = self.run("git", "push", "-q", "origin", f"HEAD:{self.args.base}", check=False, quiet=True)
-        if pushed.returncode:
-            self.say(f"{self.args.base} moved meanwhile; rebasing and checking again")
+        # main: only fast-forward. Other workers publish in parallel: when main moved meanwhile, replay the change
+        # onto it (the agent resolves conflicts), check again and retry.
+        for _ in range(3):
+            pushed = self.run("git", "push", "-q", "origin", f"HEAD:{self.args.base}", check=False, quiet=True)
+            if not pushed.returncode:
+                return f"pushed {commit[:12]} to {self.args.base}; the host deploys it after its own tests"
+            self.say(f"{self.args.base} moved meanwhile; replaying the change onto it and checking again")
             self.git("fetch", "origin")
-            self.git("rebase", "-q", f"origin/{self.args.base}")
+            replayed = self.run("git", "rebase", f"origin/{self.args.base}", check=False, quiet=True)
+            if replayed.returncode:
+                self.resolve_conflicts(ident, replayed.stdout + replayed.stderr)
             for argv in self.checks:
                 self.run(*argv)
             commit = self.git("rev-parse", "HEAD")
-            self.git("push", "-q", "origin", f"HEAD:{self.args.base}")
-        return f"pushed {commit[:12]} to {self.args.base}; the host deploys it after its own tests"
+        raise RuntimeError(f"{self.args.base} kept moving while publishing; try again later")
+
+    def rebasing(self):
+        git_dir = self.clone / ".git"
+        return (git_dir / "rebase-merge").exists() or (git_dir / "rebase-apply").exists()
+
+    def resolve_conflicts(self, ident, output):
+        """Ask the agent to resolve a paused rebase, then continue it. Aborts and raises if that fails."""
+        try:
+            for _ in range(5):  # one step per replayed commit that conflicts
+                files = self.git("diff", "--name-only", "--diff-filter=U").splitlines()
+                if not files:
+                    raise RuntimeError(f"replaying onto {self.args.base} failed:\n{output[-3000:]}")
+                self.say(entry("step", f"Replaying conflicts in {len(files)} file(s); asking the agent to resolve them",
+                               "\n".join(files)))
+                self.ask_agent(CONFLICT_TASK.format(about=ident, base=self.args.base, files="\n".join(f"- {f}" for f in files)),
+                               "(rebase in progress)", f"{self.project}/{ident}" if "-" in ident else "")
+                if not self.rebasing():
+                    raise RuntimeError("the agent ended the rebase itself; nothing was published")
+                left = [f for f in files if (self.clone / f).is_file() and any(
+                    line.startswith(CONFLICT_MARKERS) for line in (self.clone / f).read_text(errors="replace").splitlines())]
+                if left:
+                    raise RuntimeError("conflict markers are left in " + ", ".join(left))
+                self.git("add", "-A")
+                self.refuse_secrets()
+                step = self.run("git", "-c", "core.editor=true", "rebase", "--continue", check=False, quiet=True)
+                output = step.stdout + step.stderr
+                if not step.returncode:
+                    self.say("Conflicts resolved")
+                    return
+                if not self.rebasing():
+                    raise RuntimeError(f"replaying onto {self.args.base} failed:\n{output[-3000:]}")
+            raise RuntimeError("too many conflicting steps while replaying the change")
+        except BaseException:
+            if self.rebasing():
+                self.run("git", "rebase", "--abort", check=False, quiet=True)
+            raise
 
     def work_issue(self, item):
         ident = item["id"]
@@ -261,7 +350,7 @@ class Maintainer:
         try:
             self.prepare(branch)
             self.note(ident, f"Working on this in {self.clone} ({branch}).")
-            summary = self.ask_agent(task, branch)
+            summary = self.ask_agent(task, branch, f"{self.project}/{ident}")
             where = self.publish(ident, full["title"], summary, branch)
             if where:
                 status, text = "fixed", f"Done: {where}.\n\n{summary}"
@@ -404,7 +493,9 @@ def maintain_args(actions):
     m.add_argument("--repo", required=True, help="Git URL to clone")
     m.add_argument("--clone", required=True, help="directory for the maintainer's own clone")
     m.add_argument("--exec", dest="program", required=True,
-                   help='agent CLI reading the task on stdin, e.g. "codex exec -s workspace-write -"')
+                   help='agent CLI reading the task on stdin, e.g. "codex exec -s workspace-write -". '
+                        "{board_mcp_config} (a Claude Code --mcp-config file) or {board_mcp_url} in it give the agent "
+                        "the board's MCP tools as this worker")
     m.add_argument("--allow-from", default="", help="comma-separated handles whose commands this worker runs")
     m.add_argument("--types", default="bug,feature,task,issue", help="issue types to work")
     m.add_argument("--base", default="main")
@@ -412,6 +503,8 @@ def maintain_args(actions):
                    help="where passing changes go: push to base, push a branch per issue, or keep them local")
     m.add_argument("--push-url", help="URL to push to, for example git@github.com:OWNER/REPO.git")
     m.add_argument("--ssh-key", help="private key for pushing over SSH; known_hosts beside it pins the server")
+    m.add_argument("--max-filed", type=int, default=5,
+                   help="open issues the agent may have filed through its board tools (default 5)")
     m.add_argument("--note", action="append", default=[],
                    help="extra rule for the agent, for example how to run checks in its sandbox (repeatable)")
     m.add_argument("--setup", action="append", default=[], help="command run in the clone before the agent (repeatable)")

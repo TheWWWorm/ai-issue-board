@@ -255,7 +255,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, 400)
         worker = query.get("worker", [""])[0] or self.headers.get("X-Board-Worker", "")
-        endpoint = Endpoint(self.workspace, self.principal)
+        limit = query.get("filing_limit", [""])[0]
+        if limit and not limit.isdigit():
+            raise BoardError("filing_limit must be a whole number")
+        endpoint = Endpoint(self.workspace, self.principal, int(limit) if limit else None)
         if isinstance(message, list):
             answers = [a for a in (endpoint.respond(m, worker) for m in message) if a is not None]
         else:

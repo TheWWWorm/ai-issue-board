@@ -425,6 +425,7 @@ test('issue details show source discussion, references and screenshots', async (
         ...item,
         url: 'https://github.com/example/docs/issues/3',
         path: 'reports/record.md',
+        author: 'game-dev-1',
         body: 'See **contrast** and [the record](../guide.md#L4), also DOC-1.',
         thread: [
           {
@@ -447,6 +448,7 @@ test('issue details show source discussion, references and screenshots', async (
   );
   await page.goto(host + '/?issue=DOC-3');
   const dialog = page.locator('lab-task-dialog').getByRole('region');
+  await expect(dialog.getByText('Filed by game-dev-1')).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'Open issue on GitHub' })).toHaveAttribute(
     'href',
     'https://github.com/example/docs/issues/3',

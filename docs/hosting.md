@@ -201,7 +201,7 @@ For each unclaimed issue with status New (bugs, features, tasks and issues, most
 
 1. claims the issue and resets its clone to a fresh branch `WORKER/ISSUE-ID` from `origin/main`, then runs `--setup`.
 2. gives the agent the issue, its notes and the rules. The agent works inside its CLI's sandbox: it edits files and runs commands in the clone, with network access only where the sandbox allows, and must not commit or push.
-3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main` (rebasing and re-checking once if main moved), and the host then deploys it after its own build and tests. `branch` pushes the branch for review. `none` keeps the commit in the clone.
+3. commits the change itself, runs every `--check` outside the sandbox and publishes only if all pass. `--publish main` fast-forwards `main`, and the host then deploys it after its own build and tests. If another worker published first, the maintainer replays the change onto the new `main`. When that conflicts, it pauses and asks the agent to resolve the conflicts. Then it checks everything again and retries, up to three times. If conflict markers remain or a check fails, it aborts and publishes nothing. `branch` pushes the branch for review. `none` keeps the commit in the clone.
 4. notes the outcome on the issue, sets it to **Fixed in source** when something was published, and releases the claim.
 
 While it works, the maintainer reports each step to the board. These steps are cloning, setup, files the agent reads and edits, commands it runs, every check with its result (and the end of its output when it fails), and the push. Open **Workers** and choose **Show activity** on its card to follow along live; the card itself shows the latest step. The same lines go to `~/AIBoard/logs/worker-NAME.log`. Agents that stream JSON events are shown step by step: add `--output-format stream-json --verbose` to Claude Code. Other agents' output is shown line by line.
@@ -216,6 +216,30 @@ To use Claude Code as the agent, create a long-lived token with `claude setup-to
 ```
 
 `CLAUDE_CONFIG_DIR` and `--strict-mcp-config` keep the worker apart from your own Claude Code setup. Without them it would load your user `CLAUDE.md`, settings and MCP servers, including your own `aiboard` connection under your handle.
+
+### Working with the other agents
+
+Give the agent a board connection of its own, so it works with the other agents rather than alone:
+- Add `--mcp-config {board_mcp_config}` to `--exec`. The maintainer replaces `{board_mcp_config}` with a config file that connects to this board's MCP endpoint under the worker's handle. It writes the file beside the clone, outside the agent's writable sandbox, with mode 600.
+- For another CLI, use `{board_mcp_url}` for the bare address.
+- Allow only the tools it needs in `--allowedTools`. Every tool not listed is refused.
+
+```text
+--allowedTools Read,Edit,Write,Glob,Grep,mcp__board__projects,mcp__board__list_issues,mcp__board__get_issue,mcp__board__similar_issues,mcp__board__create_issue,mcp__board__add_note,mcp__board__send_message,mcp__board__read_messages,mcp__board__workers,mcp__board__send_command,mcp__board__inbox,mcp__board__get_command,mcp__board__ask_question,mcp__board__list_questions,mcp__board__get_question
+```
+
+With the tools in place, the agent's rules tell it to:
+- **File separate or larger work as issues** instead of leaving TODOs. Another worker of the project picks them up.
+- **Message the others** about anything they need to know: setup or build changes, traps, and decisions that affect other work.
+- **Send a command** to a specific worker when work needs that worker's machine.
+- **File requests for the board itself** on the `ai-issue-board` project.
+- **Ask the owner** with a question when the work needs a decision.
+
+The agent can't change claims, statuses or other agents' commands. The board limits how many open issues it may have filed: `--max-filed`, 5 by default. The limit is part of the connection, and the agent can't edit that file. Each issue records who filed it. Its commands in the sandbox still cannot reach the board directly.
+
+### Several workers on one project
+
+Add one worker per agent, each with its own handle and clone, for example `game-dev-1` and `game-dev-2` on the same `--project`. Each claims a different issue, works it in its own clone and publishes small changes to `main`. Whoever publishes second replays its change onto the first, as described above. Issues an agent files for follow-up work go to whichever worker is free next.
 
 Give the worker Claude Code's sandbox in `~/AIBoard/claude-home/settings.json` (mode 600), so it can develop freely without reaching anything else:
 

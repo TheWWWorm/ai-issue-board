@@ -42,6 +42,40 @@ emit({"type": "result", "subtype": "success", "num_turns": 3, "duration_ms": 650
 """
 
 
+# Uses the board through the MCP connection the maintainer gives it, as Claude Code would with --mcp-config.
+BOARD_AGENT = """import json, pathlib, sys, urllib.request
+task = sys.stdin.read()
+server = json.loads(pathlib.Path(sys.argv[sys.argv.index("--mcp-config") + 1]).read_text())["mcpServers"]["board"]
+call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "create_issue", "arguments": {"project": "project", "title": "Translate the greeting"}}}
+request = urllib.request.Request(server["url"], json.dumps(call).encode(), {"Content-Type": "application/json"})
+assert not json.load(urllib.request.urlopen(request))["result"].get("isError")
+pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
+seen = [word for word in ("create_issue", "send_message", "ai-issue-board", "at most 4") if word in task]
+print("Fix the greeting\\n\\nrules: " + " ".join(seen))
+"""
+
+# Fixes the issue; asked to resolve a conflict, keeps both sides.
+RESOLVING_AGENT = """import pathlib, sys
+task = sys.stdin.read()
+if "conflicts in" in task:
+    assert "<<<<<<< " in pathlib.Path("CHANGELOG.md").read_text()
+    pathlib.Path("CHANGELOG.md").write_text("from main\\nfixed\\n")
+    print("Keep both changelog lines")
+else:
+    pathlib.Path("CHANGELOG.md").write_text("fixed\\n")
+    print("Fix the greeting")
+"""
+
+PARALLEL_WORKER = """import pathlib, subprocess, sys
+seed = pathlib.Path(sys.argv[1])
+if not (seed / "CHANGELOG.md").exists():
+    (seed / "CHANGELOG.md").write_text("from main\\n")
+    for argv in (["add", "CHANGELOG.md"], ["commit", "-qm", "Parallel change"], ["push", "-q", "origin", "main"]):
+        subprocess.run(["git", "-C", str(seed), *argv], check=True)
+"""
+
+
 def git(cwd, *argv):
     return subprocess.run(["git", "-C", str(cwd), *argv], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -174,6 +208,52 @@ class MaintainerWorker(Fixture):
         ident = self.board.add_manual("Do nothing yet", "", "feature")["id"]
         self.maintain("--note", "SANDBOX-HINT: run browser tests without pipes")
         self.assertIn("saw the note", self.board.item(ident)["notes"][-2]["text"])
+
+    def test_the_agent_gets_its_own_board_connection_and_rules_for_working_with_others(self):
+        self.agent.write_text(BOARD_AGENT)
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        code, err = self.main_with_board()
+        self.assertEqual(code, 0, err)
+        notes = self.board.item(ident)["notes"][-2]["text"]
+        self.assertIn("rules: create_issue send_message ai-issue-board at most 4", notes)
+        follow_up = next(i for i in self.board.select() if i["title"] == "Translate the greeting")
+        self.assertEqual(follow_up["author"], "board-dev")
+        config = self.clone.parent / f".{self.clone.name}.board-mcp.json"
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+        self.assertIn("filing_limit=4", config.read_text())
+
+    def main_with_board(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = main(["team", "--url", self.url, "--worker", "board-dev", "maintain", "--project", "project",
+                         "--repo", str(self.origin), "--clone", str(self.clone), "--once", "--max-filed", "4",
+                         "--exec", f'"{sys.executable}" "{self.agent}" --mcp-config {{board_mcp_config}}'])
+        return code, err.getvalue()
+
+    def moving_main(self):
+        """A check that, the first time it runs, publishes a conflicting change to main as another worker would."""
+        check = self.clone.parent.parent / "parallel.py"
+        check.write_text(PARALLEL_WORKER)
+        return f'"{sys.executable}" "{check}" "{self.seed}"'
+
+    def test_a_conflict_with_a_parallel_change_is_resolved_by_the_agent(self):
+        self.agent.write_text(RESOLVING_AGENT)
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        code, err = self.maintain("--publish", "main", "--check", self.moving_main())
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.board.item(ident)["status"], "fixed", self.board.item(ident)["notes"][-2]["text"])
+        self.assertEqual(git(self.origin, "show", "main:CHANGELOG.md"), "from main\nfixed")
+        self.assertEqual(git(self.origin, "log", "-2", "--format=%s", "main").splitlines(), ["Fix the greeting", "Parallel change"])
+
+    def test_an_unresolved_conflict_publishes_nothing(self):
+        self.agent.write_text(RESOLVING_AGENT.replace('pathlib.Path("CHANGELOG.md").write_text("from main\\nfixed\\n")', "pass"))
+        ident = self.board.add_manual("Greeting is wrong", "", "bug")["id"]
+        self.maintain("--publish", "main", "--check", self.moving_main())
+        self.assertEqual(git(self.origin, "log", "-1", "--format=%s", "main"), "Parallel change")
+        item = self.board.item(ident)
+        self.assertEqual(item["status"], "new")
+        self.assertIn("conflict markers are left in CHANGELOG.md", item["notes"][-2]["text"])
+        self.assertFalse((self.clone / ".git" / "rebase-merge").exists())
 
     def test_local_publish_keeps_commits_in_the_clone(self):
         self.board.add_manual("Greeting is wrong", "", "bug")

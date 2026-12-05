@@ -118,6 +118,9 @@
             @if (t.priority) {
               <span class="pill">P{{ t.priority }}</span>
             }
+            @if (t.author) {
+              <span class="pill">Filed by {{ t.author }}</span>
+            }
           </div>
           <div class="row issue-actions">
             <label

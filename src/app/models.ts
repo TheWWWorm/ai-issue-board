@@ -7,6 +7,7 @@ export interface Task {
   source: string;
   area: string;
   worker?: string;
+  author?: string;
   claimed_at: string;
   bundle: string | null;
   tags: string[];

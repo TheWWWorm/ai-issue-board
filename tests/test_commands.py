@@ -307,6 +307,25 @@ class McpEndpoint(Host):
         self.assertEqual(self.board.item("TASK-1")["worker"], "win-codex")
         self.assertTrue(self.tool("claim_issue", worker="mac-claude", project="hub", id="TASK-1")["isError"])
 
+    def test_an_agent_connection_can_only_file_a_limited_number_of_open_issues(self):
+        def file(title, worker="board-dev"):
+            code, answer = self.call(f"/mcp?worker={worker}&filing_limit=2", {
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "create_issue", "arguments": {"project": "hub", "title": title}}})
+            self.assertEqual(code, 200)
+            return answer["result"]
+        first = file("Split the renderer")["structuredContent"]["id"]
+        self.assertEqual(self.board.item(first)["author"], "board-dev")
+        file("Cache the shaders")
+        refused = file("Profile the loader")
+        self.assertTrue(refused["isError"])
+        self.assertIn("limit", refused["content"][0]["text"])
+        self.assertFalse(file("Profile the loader", worker="game-dev").get("isError"))  # each agent has its own limit
+        self.board.set_item(first, status="fixed")
+        self.assertFalse(file("Profile the loader").get("isError"))  # only open issues count
+        self.assertIsNone(self.tool("create_issue", worker="board-dev", project="hub", title="Without a limit").get("isError"))
+        self.assertEqual(self.call("/mcp?worker=x&filing_limit=lots", {"jsonrpc": "2.0", "id": 1, "method": "ping"})[0], 400)
+
     def test_remote_clients_need_the_token(self):
         remote = {"Host": "board-host.lan:1"}  # a name that is neither loopback, an IP nor .local
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)

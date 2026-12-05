@@ -1390,8 +1390,11 @@ class Board:
             pattern = re.compile(rf"{self.prefix}-(\d+)")
             used = [int(m[1]) for ident in ids if (m := pattern.fullmatch(ident))]
             ident = f"{self.prefix}-{self._allocate_number(max(used, default=0))}"
-            overlay["manual"].append({"id": ident, "title": title.strip(), "body": body.strip(), "type": kind,
-                                      "area": area.strip(), "created": utc_now(), "updated": utc_now()})
+            entry = {"id": ident, "title": title.strip(), "body": body.strip(), "type": kind,
+                     "area": area.strip(), "created": utc_now(), "updated": utc_now()}
+            if str(fields.get("by") or "").strip():
+                entry["author"] = str(fields["by"]).strip()[:60]  # who filed it, so agents' filing can be limited
+            overlay["manual"].append(entry)
             if fields.get("priority") not in (None, "", 1, 2, 3, 4):
                 raise BoardError("priority must be 1 to 4")
             if fields.get("bundle") and fields["bundle"] not in {b["id"] for b in overlay["bundles"]}:

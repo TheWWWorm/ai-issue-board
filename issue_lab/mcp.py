@@ -226,10 +226,16 @@ def fetch_attachment(board, project, ref):
     return {"content": [block], "structuredContent": {**metadata, "mimeType": mime_type}}
 
 
+OPEN_STATUSES = ("new", "active")
+
+
 class Endpoint:
-    def __init__(self, workspace, principal=None):
+    def __init__(self, workspace, principal=None, filing_limit=None):
         self.workspace = workspace
         self.principal = principal
+        # Set on an unattended agent's connection: how many open issues it may have filed per project,
+        # so agents filing follow-ups for each other cannot flood a board.
+        self.filing_limit = filing_limit
 
     def tools(self):
         for name, description, spec in TOOLS:
@@ -356,6 +362,12 @@ class Endpoint:
             if name == "attach_issue_files":
                 return board.add_images(a["id"], a["attachments"], me)
             if name == "create_issue":
+                if self.filing_limit is not None:
+                    filed = [i["id"] for i in board.select() if i.get("author") == me and i["status"] in OPEN_STATUSES]
+                    if len(filed) >= self.filing_limit:
+                        raise BoardError(f"{me} already has {len(filed)} open issues it filed on {project} "
+                                         f"({', '.join(filed[:10])}), the limit for this connection. Add a note to one "
+                                         "of them, or mention the follow-up in your summary instead.")
                 item = board.add_manual(a["title"], a.get("body", ""), a.get("type", "task"), a.get("area", ""),
                                         priority=a.get("priority"), bundle=a.get("bundle"), by=me, images=a.get("attachments"))
                 return {**board.light(item), "similar": similar_candidates(board, title=item["title"], exclude=item["id"])}
