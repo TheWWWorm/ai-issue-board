@@ -637,6 +637,12 @@ class Decisions(BoardCase):
         self.assertTrue(stored.exists())  # GH-7 and Q-1 still show it
 
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    """Hands a redirect back to the caller instead of following it."""
+    def redirect_request(self, *args):
+        return None
+
+
 class Server(BoardCase):
     def setUp(self):
         super().setUp()
@@ -654,8 +660,8 @@ class Server(BoardCase):
             headers = {} if method == "GET" else {"Content-Type": "application/json"}
         data = None if method == "GET" else json.dumps(body or {}).encode("utf-8")
         request = urllib.request.Request(self.base + path, method=method, data=data, headers=headers)
-        try:
-            with urllib.request.urlopen(request, timeout=20) as reply:
+        try:  # redirects are returned, never followed: the tests must not reach other hosts
+            with urllib.request.build_opener(Stay).open(request, timeout=20) as reply:
                 return reply.status, reply.read().decode("utf-8")
         except urllib.error.HTTPError as error:
             with error:
@@ -809,6 +815,7 @@ class Server(BoardCase):
         self.assertEqual(status, 200)
         self.assertIn('id="L5"', page)
         self.assertIn("Fixed P1 Loading an unreadable save", page)
+        (self.root / "board.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # present, but not a text file
         outside = self.root.parent / "outside-the-board.md"
         outside.write_text("private", encoding="utf-8")
         self.addCleanup(outside.unlink)
@@ -817,9 +824,6 @@ class Server(BoardCase):
 
     def location(self, path):
         """The status and redirect target of a GET, without following it off the host."""
-        class Stay(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *args):
-                return None
         try:
             with urllib.request.build_opener(Stay).open(self.base + path, timeout=20) as reply:
                 return reply.status, ""
