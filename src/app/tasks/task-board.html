@@ -49,7 +49,7 @@
       /></label>
       <button [attr.aria-expanded]="filters()" (click)="filters.set(!filters())">
         <lab-icon name="sliders-horizontal" />Filters
-        @if (owner() || area() || priority() || source() || type() || bundle()) {
+        @if (owner() || author() || area() || priority() || source() || type() || bundle()) {
           •
         }
       </button>
@@ -95,6 +95,15 @@
         </select></label
       >
       <label
+        >Author
+        <select [ngModel]="author()" (ngModelChange)="author.set($event)">
+          <option value="">Any author</option>
+          @for (a of authors(); track a) {
+            <option [value]="a">{{ a }}</option>
+          }
+        </select></label
+      >
+      <label
         >Area
         <select [ngModel]="area()" (ngModelChange)="area.set($event)">
           <option value="">All areas</option>
@@ -116,6 +125,7 @@
         class="quiet"
         (click)="
           owner.set('');
+          author.set('');
           area.set('');
           priority.set('');
           stage.set('');

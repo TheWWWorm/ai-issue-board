@@ -950,3 +950,34 @@ test('the workers page shows a live activity log of what an agent is doing', asy
     'true',
   );
 });
+
+test('the author filter lists distinct authors and combines with other filters', async ({
+  page,
+  host,
+}) => {
+  for (const [title, by, type] of [
+    ['Filed by ada one', 'ada', 'bug'],
+    ['Filed by ada two', 'ada', 'task'],
+    ['Filed by grace', 'grace', 'bug'],
+  ])
+    expect(
+      (await page.request.post(host + '/api/items', { data: { title, by, type } })).ok(),
+    ).toBe(true);
+  await page.goto(host);
+  await page.getByRole('button', { name: 'List', exact: true }).click();
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+  const author = page.getByRole('combobox', { name: 'Author', exact: true });
+  await expect(author.locator('option')).toHaveText(['Any author', 'ada', 'grace']);
+  await page.getByRole('combobox', { name: 'Worker', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(author).toBeFocused();
+  await author.selectOption('ada');
+  await expect(page.locator('tbody tr')).toHaveText([/Filed by ada/, /Filed by ada/]);
+  await page.getByRole('combobox', { name: 'Type', exact: true }).selectOption('bug');
+  await expect(page.locator('tbody tr')).toHaveText([/Filed by ada one/]);
+  await author.selectOption('grace');
+  await expect(page.locator('tbody tr')).toHaveText([/Filed by grace/]);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(author).toHaveValue('');
+  await expect(page.locator('tbody tr').filter({ hasText: 'Filed by' })).toHaveCount(3);
+});

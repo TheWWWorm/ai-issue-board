@@ -14,6 +14,7 @@ export class TaskBoard {
   readonly store = inject(Store);
   readonly query = signal('');
   readonly owner = signal('');
+  readonly author = signal('');
   readonly area = signal('');
   readonly source = signal('');
   readonly type = signal('');
@@ -36,6 +37,16 @@ export class TaskBoard {
       ),
     ].sort(),
   );
+  readonly authors = computed(() =>
+    [
+      ...new Set(
+        this.store
+          .items()
+          .map((t) => t.author || '')
+          .filter(Boolean),
+      ),
+    ].sort(),
+  );
   readonly filtered = computed(() => {
     const words = this.query().toLowerCase().trim().split(/\s+/);
     return this.store
@@ -51,6 +62,7 @@ export class TaskBoard {
           (!this.source() || this.source() === t.source) &&
           (!this.bundle() || this.bundle() === t.bundle) &&
           (!this.owner() || (t.worker || '-') === this.owner()) &&
+          (!this.author() || t.author === this.author()) &&
           (!this.area() || t.area === this.area()) &&
           (!this.priority() || String(t.priority) === this.priority())
         );
