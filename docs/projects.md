@@ -106,7 +106,9 @@ On the host, add a top-level setting to the project's `sources.json` alongside i
 "record_checkout": {"repo": "OWNER/REPOSITORY", "branch": "main"}
 ```
 
-All configured Markdown paths then refer to that GitHub repository. Copy the original
+All configured Markdown paths then refer to that GitHub repository, and so do the
+`changelog` and `test_catalog` settings when present, so changelog releases and regression
+tests still mark public issues. Copy the original
 records array, including its paths, prefixes and parser options, to preserve finding IDs.
 Give the host a GitHub token with read access to that repository's contents through
 the `BOARD_RECORDS_GITHUB_TOKEN` environment variable in the host process. Git also

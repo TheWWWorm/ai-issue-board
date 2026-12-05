@@ -536,15 +536,17 @@ class Board:
             if not checkout:
                 raise BoardError("No Markdown checkout configured")
             paths = {record["path"] for record in config.get("records", [])}
+            extras = self.checkout_extras(config)
             try:
-                commit, files = fetch_records(self.cache_dir / "records.git", checkout, paths)
+                commit, files = fetch_records(self.cache_dir / "records.git", checkout, paths, extras)
             except ValueError as error:
                 raise BoardError(str(error)) from error
             except (OSError, subprocess.SubprocessError) as error:
                 raise BoardError("Markdown checkout refresh failed. Check Git, repository access and branch on the host.") from error
             with self._write_lock():
                 current = self.config()
-                if current.get("record_checkout") != checkout or {r["path"] for r in current.get("records", [])} != paths:
+                if (current.get("record_checkout") != checkout or {r["path"] for r in current.get("records", [])} != paths
+                        or self.checkout_extras(current) != extras):
                     raise BoardError("Markdown sources changed during refresh. Refresh again.")
                 snapshot = {"checkout": checkout, "commit": commit, "files": files}
                 if snapshot != self.record_snapshot(current):
@@ -562,8 +564,7 @@ class Board:
                     if release not in releases:
                         releases.append(release)
             return found
-        name = self.config().get("changelog")
-        return self._read(self.root / name, scan, {}) if name else {}
+        return self._catalog("changelog", scan)
 
     def tests(self) -> dict[int, list[str]]:
         def scan(text):
@@ -572,8 +573,27 @@ class Board:
                 for issue in row.get("issues") or []:
                     found.setdefault(int(issue), []).append(row["id"])
             return found
-        name = self.config().get("test_catalog")
-        return self._read(self.root / name, scan, {}) if name else {}
+        return self._catalog("test_catalog", scan)
+
+    @staticmethod
+    def checkout_extras(config: dict) -> set[str]:
+        """The changelog and test catalog, fetched with the records when they come from a checkout."""
+        return {config[k] for k in ("changelog", "test_catalog") if config.get(k)}
+
+    def _catalog(self, key: str, scan):
+        config = self.config()
+        name = config.get(key)
+        if not name:
+            return {}
+        if not config.get("record_checkout"):
+            return self._read(self.root / name, scan, {})
+        text = self.record_snapshot(config).get("files", {}).get(name)
+        hit = self._memo.get(key)
+        if hit and hit[0] is text:
+            return hit[1]
+        value = scan(text) if text is not None else {}
+        self._memo[key] = (text, value)
+        return value
 
     def records(self) -> tuple[list[dict], list[dict]]:
         """(findings, per-record summary). Missing record files are reported, not fatal."""
@@ -620,7 +640,7 @@ class Board:
             paths.append(self.record_cache)
         else:
             paths += [self.root / r["path"] for r in config.get("records", [])]
-        paths += [self.root / config[k] for k in ("changelog", "test_catalog") if config.get(k)]
+            paths += [self.root / config[k] for k in ("changelog", "test_catalog") if config.get(k)]
         parts = []
         for path in paths:
             try:

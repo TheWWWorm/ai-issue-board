@@ -155,8 +155,10 @@ class BoardCase(unittest.TestCase):
 class RecordShapes(BoardCase):
     @unittest.skipUnless(shutil.which("git"), "Git is needed for the checkout")
     def test_private_record_checkout_refresh_matches_local_records(self):
-        names = {r["path"] for r in CONFIG["records"]}
+        names = {r["path"] for r in CONFIG["records"]} | {CONFIG["changelog"], CONFIG["test_catalog"]}
         local, _ = self.board.records()
+        issue = self.board.item("GH-7")
+        self.assertEqual((issue["status"], issue["releases"]), ("fixed", ["1.2.0"]))
         stale = self.by_title("Guests see a stale clock")["id"]
         self.board.add_note(stale, "Imported decision")
         remote = self.root / "upstream"
@@ -186,6 +188,9 @@ class RecordShapes(BoardCase):
         with mock.patch("issue_lab.record_checkout.subprocess.run", side_effect=local_remote):
             self.assertEqual(self.board.refresh_records(), {"commit": commit})
             self.assertEqual(self.board.records()[0], local)
+            # The changelog and test catalog come from the same checkout, so a hosted copy keeps their statuses.
+            self.assertFalse((self.root / "CHANGELOG.md").exists())
+            self.assertEqual(self.board.item("GH-7"), issue)
             self.assertEqual(self.board.item(stale)["notes"][0]["text"], "Imported decision")
 
             (remote / "audit-2026-11-10.md").write_text(

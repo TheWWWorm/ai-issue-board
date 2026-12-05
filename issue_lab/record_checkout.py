@@ -13,7 +13,12 @@ def record_path(path):
             and PurePosixPath(path).suffix.lower() in (".md", ".markdown"))
 
 
-def fetch_records(directory, checkout, paths):
+def catalog_path(path):
+    """The changelog (Markdown) or test catalog (JSON) a checkout also carries."""
+    return record_path(path) or (isinstance(path, str) and record_path(path[:-5] + ".md") and path.lower().endswith(".json"))
+
+
+def fetch_records(directory, checkout, paths, extras=()):
     if not isinstance(checkout, dict):
         raise ValueError("record_checkout must be a JSON object")
     repo = checkout.get("repo", "")
@@ -26,6 +31,9 @@ def fetch_records(directory, checkout, paths):
         raise ValueError("record_checkout.branch must be a Git branch name")
     if not all(record_path(path) for path in paths):
         raise ValueError("Checkout records need repository-relative Markdown paths")
+    if not all(catalog_path(path) for path in extras):
+        raise ValueError("The changelog and test catalog need repository-relative Markdown or JSON paths")
+    paths = set(paths) | set(extras)
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     token = env.get("BOARD_RECORDS_GITHUB_TOKEN")
     options = ["-c", "http.followRedirects=false"]
@@ -62,6 +70,6 @@ def fetch_records(directory, checkout, paths):
             continue
         blob = oid.decode("ascii")
         if int(git("cat-file", "-s", blob)) > 4_000_000:
-            raise ValueError(f"Markdown record exceeds 4 MB: {path}")
+            raise ValueError(f"Checkout file exceeds 4 MB: {path}")
         files[path] = git("cat-file", "blob", blob).decode("utf-8")
     return commit, files
