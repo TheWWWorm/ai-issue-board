@@ -67,7 +67,7 @@ Use the project URL `http://HOST:PORT/p/PROJECT` as the base for every request. 
 | `POST /api/items/ID/notes` with `{"text":"<result and package SHA-256>","by":"packaged_checks"}` | Updated issue. The server appends a dated note with the supplied author. |
 | `PATCH /api/items/ID` with `{"status":"verified"}` | Updated issue. Send `X-Board-Worker: packaged_checks` to label the status change in activity. |
 
-Status filters accept `new`, `active`, `fixed`, `tested`, `verified` and `closed` (`resolved` is a legacy alias for `fixed`). Omit the filter for all statuses. Other optional filters are `source`, `bundle`, `area`, `priority` (1–4), `text` (search words) and `open=true` (exclude closed issues).
+Status filters accept `new`, `active`, `fixed`, `tested`, `verified` and `closed` (`resolved` is a legacy alias for `fixed`). Omit the filter for all statuses. Other optional filters are `source`, `bundle`, `area`, `priority` (1–4), `text` (search words), `author` (who filed the issue: a worker handle or GitHub login) and `open=true` (exclude closed issues).
 
 For packaged checks, run the tests identified in the issue links, add a note containing the package's 64-character hexadecimal SHA-256 for each passing issue, then PATCH its status to `verified`. The two writes are separate requests. Repeating a note POST appends another note, so read the issue's notes before retrying after an uncertain response. The server applies the same status rules as the local board, including requiring a package digest in a note for `verified` by default.
 
@@ -142,7 +142,7 @@ Pass the existing `bundle` ID to `create_issue` when filing a repeat report. Whe
 
 `list_bundles` returns the `addressed` and `total` issue counts for each bundle. Fixed, tested, verified and closed issues count as addressed. Use `edit_bundle` to change the title or description and `delete_bundle` to clear the bundle and its memberships.
 
-`list_issues` combines `status`, `open_only`, `search`, `source`, `type`, `area`, `priority`, `bundle`, `claimed_by` and `tag` filters before applying `limit`. Use priority `0` for issues without a priority, or `"-"` as the bundle or worker filter for unbundled or unclaimed issues. The `total` counts all matches before limiting. `stats` takes a project slug and returns `counts` keyed by CLI source label, with a count for every status in each row.
+`list_issues` combines `status`, `open_only`, `search`, `source`, `type`, `area`, `priority`, `bundle`, `claimed_by`, `tag` and `author` filters before applying `limit`. `author` is who filed the issue: a worker handle for board entries, or the GitHub login for GitHub issues; pass your own handle to find the open issues you filed. Use priority `0` for issues without a priority, or `"-"` as the bundle or worker filter for unbundled or unclaimed issues. The `total` counts all matches before limiting. `stats` takes a project slug and returns `counts` keyed by CLI source label, with a count for every status in each row.
 
 ### Questions for the owner
 

@@ -78,6 +78,19 @@ class WorkspaceHost(unittest.TestCase):
         self.assertEqual((detail["notes"][-1]["by"], detail["notes"][-1]["text"]), ("packaged_checks", note))
         self.assertEqual(self.call("/api/items/TASK-1")[1]["status"], "new")
 
+    def test_issues_filter_by_author_over_http_and_remote_cli(self):
+        items = "/p/demiurges/api/items"
+        status, filed = self.call(items, {"title": "Profile the loader", "by": "board-dev"}, "POST")
+        self.assertEqual(status, 200)
+        self.assertEqual([item["id"] for item in self.call(items + "?author=board-dev")[1]], [filed["id"]])
+        self.assertEqual(self.call(items + "?author=board")[1], [])
+        listed = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[1] / "board.py"), "--url", self.url + "/p/demiurges",
+             "list", "--author", "board-dev", "--json"],
+            env={**os.environ, "BOARD_TOKEN": "", "BOARD_TOKEN_FILE": ""}, cwd=self.folder, capture_output=True, text=True, timeout=10)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual([item["id"] for item in json.loads(listed.stdout)], [filed["id"]])
+
     def test_export_copies_scoped_board_attachments_and_full_activity(self):
         from base64 import b64encode
         from issue_lab.team import Team

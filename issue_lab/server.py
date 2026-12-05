@@ -406,7 +406,7 @@ class Handler(BaseHTTPRequestHandler):
                 status = query.get("status", [None])[0]
                 if status is not None and canon_status(status) not in STATUSES:
                     raise BoardError(f"status must be one of {', '.join(STATUSES)}")
-                filters = {name: query[name][0] for name in ("source", "bundle", "area", "text") if name in query}
+                filters = {name: query[name][0] for name in ("source", "bundle", "area", "text", "author") if name in query}
                 if "priority" in query:
                     filters["priority"] = int(query["priority"][0])
                     if filters["priority"] not in (1, 2, 3, 4):

@@ -86,6 +86,7 @@ def main(argv=None, board: Board | None = None) -> int:
     cmd.add_argument("--area")
     cmd.add_argument("--priority", type=int, choices=(1, 2, 3, 4))
     cmd.add_argument("--search", help="words that must all appear in the id, title or area")
+    cmd.add_argument("--author", help="who filed the entry: worker handle or GitHub login")
     cmd.add_argument("--limit", type=int, default=60)
     cmd.add_argument("--json", action="store_true")
 
@@ -233,7 +234,8 @@ def run(board: Board | RemoteBoard, args) -> int:
             if record["missing"]:
                 print(f"missing record: {record['path']}")
     elif args.command == "list":
-        found = board.select(args.status, args.source, args.bundle, args.area, args.priority, args.search, args.open)
+        found = board.select(args.status, args.source, args.bundle, args.area, args.priority, args.search, args.open,
+                             author=args.author)
         if args.json:
             print(json.dumps([board.light(item) for item in found[: args.limit]], ensure_ascii=False, indent=1))
         else:

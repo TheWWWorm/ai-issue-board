@@ -749,7 +749,7 @@ class Board:
         return counts
 
     def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False,
-               *, type=None, claimed_by=None, tag=None):
+               *, type=None, claimed_by=None, tag=None, author=None):
         """Entries matching every given filter, most urgent first."""
         out = []
         status = canon_status(status)
@@ -771,6 +771,8 @@ class Board:
             if claimed_by and item["worker"] != ("" if claimed_by == "-" else claimed_by):
                 continue
             if tag and tag not in item["tags"]:
+                continue
+            if author and (item.get("author") or "") != author:
                 continue
             if text and not all(word in f"{item['id']} {item['title']} {item['area']}".lower()
                                 for word in text.lower().split()):

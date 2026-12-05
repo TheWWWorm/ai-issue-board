@@ -265,9 +265,10 @@ class RemoteBoard:
         self.worker = os.environ.get("BOARD_AUTHOR", "agent")
         self.token = access_token(os.environ.get("BOARD_TOKEN"))
 
-    def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False):
+    def select(self, status=None, source=None, bundle=None, area=None, priority=None, text=None, open_only=False,
+               *, author=None):
         filters = {"status": status, "source": source, "bundle": bundle, "area": area,
-                   "priority": priority, "text": text, "open": "true" if open_only else None}
+                   "priority": priority, "text": text, "open": "true" if open_only else None, "author": author}
         query = urllib.parse.urlencode({key: value for key, value in filters.items() if value is not None})
         return request_json(self, "GET", "/api/items?" + query)
 

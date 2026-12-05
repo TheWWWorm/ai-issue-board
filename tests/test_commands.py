@@ -249,7 +249,7 @@ class McpEndpoint(Host):
         project = "hub"
         bundle = self.board.add_bundle("Renderer work")["id"]
         second = self.board.add_manual("Fix the renderer", kind="bug", area="Graphics",
-                                       priority=2, bundle=bundle)["id"]
+                                       priority=2, bundle=bundle, by="mac-claude")["id"]
         self.board.set_item(second, tags=["regression"], status="active")
         self.tool("claim_issue", worker="mac-claude", project=project, id=second)
         closed = self.board.add_manual("Retire the renderer")["id"]
@@ -269,6 +269,9 @@ class McpEndpoint(Host):
             ({"claimed_by": "mac-claude"}, {second}),
             ({"tag": "regression"}, {second}),
             ({"tag": "regress"}, set()),
+            ({"author": "mac-claude"}, {second}),
+            ({"author": "owner"}, {"GH-7"}),
+            ({"author": "mac"}, set()),
             ({"priority": 0}, {"GH-7", "TASK-1", closed}),
             ({"bundle": "-"}, {"GH-7", "TASK-1", closed}),
             ({"claimed_by": "-"}, {"GH-7", "TASK-1", closed}),

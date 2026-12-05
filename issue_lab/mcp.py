@@ -112,7 +112,8 @@ TOOLS = [
             priority={**UPDATE_FIELDS["priority"], "description": "Use 0 for no priority."},
             bundle={**BUNDLE, "description": "Bundle ID from list_bundles, or '-' for unbundled issues."},
             claimed_by={"type": "string", "description": "Worker handle, or '-' for unclaimed issues."},
-            tag={"type": "string", "description": "Exact tag."}, open_only={"type": "boolean"}, limit=I)),
+            tag={"type": "string", "description": "Exact tag."},
+            author={"type": "string", "description": "Who filed the issue: worker handle or GitHub login."}, open_only={"type": "boolean"}, limit=I)),
     ("stats", "Count issues by source label and status for one project.", schema(["project"], project=PROJECT)),
     ("sync", "Refresh the project's GitHub issues now. Read-only: nothing is written to GitHub.",
      schema(["project"], project=PROJECT)),
@@ -341,7 +342,7 @@ class Endpoint:
             board, team = ws.resolve(project)
             if name == "list_issues":
                 filters = {field: a[field] for field in
-                           ("status", "source", "type", "area", "priority", "bundle", "claimed_by", "tag") if field in a}
+                           ("status", "source", "type", "area", "priority", "bundle", "claimed_by", "tag", "author") if field in a}
                 found = board.select(**filters, text=a.get("search"), open_only=bool(a.get("open_only")))
                 return {"issues": [board.light(i) for i in found[:int(a.get("limit") or 50)]], "total": len(found)}
             if name == "stats":
