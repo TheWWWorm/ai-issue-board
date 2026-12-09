@@ -313,3 +313,23 @@ python3.12 ~/AIBoard/bin/host.py worker add mac-claude -- listen --exec "claude 
 ```
 
 Only commands from `--allow-from` handles run. Others stay queued for someone else. The listener runs whatever the command says, with the permissions that agent CLI has in `--cwd`. Configure the CLI's permission settings for that repository first.
+
+## The host's operator
+
+Some commands only the host can carry out: refresh a project's records, read the host's logs, import or repair board data. `team operate` answers the commands addressed to the host's own handle, so nobody has to keep a session open for them. Commands for any agent, or for other workers, are left alone.
+
+Each command goes through two steps:
+
+1. **Look.** An agent with read-only tools (files, logs, and the board's MCP tools as the host's handle) looks into it. It answers what it can and finishes the command. If the command needs a change on the host, it ends with a `PLAN:` instead: the exact steps, what each one changes and how to undo it.
+2. **Act.** The plan goes to you as a question on the command's project, or on `--activity-project` when the command names no issue. The command waits, and the operator goes on with others. When you reply **Approve**, the operator backs up the board data to `~/AIBoard/backups/operator-command-N-TIME` and runs the agent again with tools that can change the host, holding it to the plan and your reply. Any other reply, or closing the question, declines it, and the command fails with your reply as the reason.
+
+```json
+{"worker": "mac-claude", "secrets": {"CLAUDE_CODE_OAUTH_TOKEN": "~/AIBoard/keys/claude-token"},
+ "args": ["operate", "--home", "~/AIBoard",
+          "--look-exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/operator/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --mcp-config {board_mcp_config} --allowedTools Read,Glob,Grep,mcp__board",
+          "--act-exec", "env CLAUDE_CONFIG_DIR=/Users/YOU/AIBoard/operator/claude-home claude -p --output-format stream-json --verbose --strict-mcp-config --mcp-config {board_mcp_config} --permission-mode acceptEdits --allowedTools Read,Glob,Grep,Edit,Write,Bash,mcp__board"]}
+```
+
+The look step can only use the tools its `--allowedTools` lists: Claude Code refuses the rest when it runs unattended. The act step runs commands outside any sandbox, because it changes the host's own data. Give the operator's Claude Code home a `settings.json` whose `permissions.deny` keeps `Read` away from `~/AIBoard/keys/**`, `~/AIBoard/token`, `~/.ssh/**` and `~/.config/gh/**`. Shell commands in the act step are not covered by those rules. That step runs only after you approve the plan, and a backup is taken first.
+
+On a trusted network without access tokens, the board cannot tell your replies from anyone else's, so any machine there could post an owner reply. Use [private project access](#private-project-access) if that matters to you.

@@ -97,6 +97,48 @@ def log(message):
     print(time.strftime("%Y-%m-%dT%H:%M:%S ") + message, file=sys.stderr, flush=True)
 
 
+def run_agent(command, prompt, cwd, env, say, timeout):
+    """Run an agent CLI on a prompt (stdin), reporting its output through say; returns its summary.
+
+    Raises RuntimeError when it exits with an error; a stop or timeout ends it and anything it started."""
+    import threading
+    name = next((Path(a).name for a in command if a != "env" and "=" not in a), "agent")
+    say(f"Handing the task to the agent ({name})")
+    output = AgentOutput(say, str(cwd))
+    proc = subprocess.Popen(executable(command), env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            cwd=cwd, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                            start_new_session=os.name != "nt")
+    readers = [threading.Thread(target=lambda stream=stream, handle=handle: [handle(line) for line in stream], daemon=True)
+               for stream, handle in ((proc.stdout, output.stdout), (proc.stderr, output.stderr))]
+    for reader in readers:
+        reader.start()
+    try:
+        try:
+            proc.stdin.write(prompt)
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        code = proc.wait(timeout=timeout)
+    except BaseException:
+        # Stopped, timed out or interrupted: end the agent and anything it started.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL) if os.name != "nt" else proc.kill()
+        except OSError:
+            pass
+        proc.wait()
+        say("Agent stopped before it finished")
+        raise
+    finally:
+        for reader in readers:
+            reader.join(5)
+        proc.stdout.close()
+        proc.stderr.close()
+    summary = output.summary()
+    if code:
+        raise RuntimeError(f"{command[0]} exited with {code}:\n{summary[-3000:]}")
+    return summary
+
+
 class Maintainer:
     def __init__(self, args, request):
         self.args, self.request = args, request
@@ -250,42 +292,7 @@ class Maintainer:
                                         item=item or f"{self.project}/-")
         rules += "".join(f"\n- {note}" for note in getattr(self.args, "note", None) or [])
         prompt = f"{task}\n\n{rules}\n"
-        name = next((Path(a).name for a in self.program if a != "env" and "=" not in a), "agent")
-        self.say(f"Handing the task to the agent ({name})")
-        output = AgentOutput(self.say, str(self.clone))
-        import threading
-        proc = subprocess.Popen(executable(self.command_line()), env={**os.environ, **self.agent_env}, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=self.clone, text=True, encoding="utf-8", errors="replace", bufsize=1,
-                                start_new_session=os.name != "nt")
-        readers = [threading.Thread(target=lambda stream=stream, handle=handle: [handle(line) for line in stream], daemon=True)
-                   for stream, handle in ((proc.stdout, output.stdout), (proc.stderr, output.stderr))]
-        for reader in readers:
-            reader.start()
-        try:
-            try:
-                proc.stdin.write(prompt)
-                proc.stdin.close()
-            except BrokenPipeError:
-                pass
-            code = proc.wait(timeout=self.args.timeout)
-        except BaseException:
-            # Stopped, timed out or interrupted: end the agent and anything it started.
-            try:
-                os.killpg(proc.pid, signal.SIGKILL) if os.name != "nt" else proc.kill()
-            except OSError:
-                pass
-            proc.wait()
-            self.say("Agent stopped before it finished")
-            raise
-        finally:
-            for reader in readers:
-                reader.join(5)
-            proc.stdout.close()
-            proc.stderr.close()
-        summary = output.summary()
-        if code:
-            raise RuntimeError(f"{self.program[0]} exited with {code}:\n{summary[-3000:]}")
-        return summary
+        return run_agent(self.command_line(), prompt, self.clone, {**os.environ, **self.agent_env}, self.say, self.args.timeout)
 
     def publish(self, ident, title, summary, branch):
         """Commit, check and publish. Returns a description of where the change went, or None if nothing changed."""
