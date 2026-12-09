@@ -66,14 +66,10 @@
   align-items: stretch;
   gap: 10px;
 }
+/* Every stage gets an equal share; six fit side by side from about 1,000 px of board width. */
 .lanes > .lane {
   flex: 1 1 0;
-  min-width: 178px;
-}
-/* An empty stage keeps its place and its drop target without taking a full column. */
-.lanes > .lane.empty-lane {
-  flex: 0 0 132px;
-  min-width: 132px;
+  min-width: 150px;
 }
 .lane {
   min-width: 0;
@@ -292,8 +288,7 @@ td .link-button {
   .lanes {
     flex-direction: column;
   }
-  .lanes > .lane,
-  .lanes > .lane.empty-lane {
+  .lanes > .lane {
     flex: none;
     min-width: 0;
   }

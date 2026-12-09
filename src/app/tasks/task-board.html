@@ -142,7 +142,7 @@
   @if (layout() === 'board') {
     <div class="lanes" [class.single]="stage()">
       @for (c of columns(); track c.name) {
-        <section class="lane" [class.empty-lane]="!c.tasks.length" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
+        <section class="lane" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
           <header>
             <lab-icon [class]="'dot ' + c.state" [name]="stageIcons[c.state]" />
             <h2>{{ c.name }}</h2>
