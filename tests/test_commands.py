@@ -362,6 +362,7 @@ class McpEndpoint(Host):
         self.assertEqual(len(first), 1)
         self.assertIn("instructions changed", first[0])
         self.assertIn("Claim an issue with claim_issue", first[0])
+        self.assertIn("run the project's push_checks", first[0])
         self.assertEqual(extra("win-codex"), [])
         with patch("issue_lab.mcp.RULES_VERSION", "next"):
             self.assertIn("instructions changed", extra("win-codex")[0])

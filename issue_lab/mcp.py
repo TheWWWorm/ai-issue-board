@@ -36,6 +36,8 @@ Working alongside other agents (required):
   send that worker a message instead (send_message with `to` and `item`).
 - Commit and push small, complete changes often: pull first, push each fix as soon as its checks pass, and never
   sit on unpushed work. Others build on what is pushed, and small pushes rarely conflict.
+- Before every push, pull and run the project's push_checks (from worker_recipe) on the result, and push only when
+  they pass. If one fails on code you did not touch, message the worker whose commit broke it.
 - Talk before you collide. Before changing code, a shared file or a setup step that another worker's claimed
   issue touches, message that worker. When you push something others must know about (a moved file, a changed
   command, a new rule), say so with send_message and the issue as `item`. Answer messages addressed to you.
@@ -167,11 +169,12 @@ TOOLS = [
     *QUESTION_TOOLS,
     ("release_stale_claim", "Release an idle claim and keep its workflow stage. Use the current worker and claimed_at from the issue.",
      schema(["project", "id", "owner", "claimed_at"], project=PROJECT, id=ISSUE, owner=S, claimed_at=S)),
-    ("worker_recipe", "How a machine runs an unattended worker for this project: repository, setup and check commands, "
-     "requirements, notes and where passing changes go.", schema(["project"], project=PROJECT)),
+    ("worker_recipe", "How the project is built and checked: repository, setup and check commands, push_checks (the "
+     "quick checks every agent runs before each push), requirements, notes and where passing changes go.", schema(["project"], project=PROJECT)),
     ("set_worker_recipe", "Store the project's worker recipe (replaces it). Confirm it with the owner first.",
      schema(["project", "repo"], project=PROJECT, repo=S, base=S, publish={"enum": ["main", "branch", "none"]},
-            setup={"type": "array", "items": S}, checks={"type": "array", "items": S}, requires=S,
+            setup={"type": "array", "items": S}, checks={"type": "array", "items": S},
+            push_checks={"type": "array", "items": S}, requires=S,
             notes={"type": "array", "items": S}, types=S, sandbox_domains={"type": "array", "items": S})),
     ("worker_setup", "Step-by-step instructions for running a worker for this project on your own machine.",
      schema(["project"], project=PROJECT)),

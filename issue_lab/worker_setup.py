@@ -22,7 +22,8 @@ def clean_recipe(data) -> dict:
     """A validated worker recipe; raises BoardError with a readable reason."""
     if not isinstance(data, dict):
         raise BoardError("the worker recipe is an object")
-    unknown = set(data) - {"repo", "base", "publish", "setup", "checks", "requires", "notes", "types", "sandbox_domains"}
+    unknown = set(data) - {"repo", "base", "publish", "setup", "checks", "push_checks", "requires", "notes", "types",
+                         "sandbox_domains"}
     if unknown:
         raise BoardError("unknown worker recipe fields: " + ", ".join(sorted(unknown)))
 
@@ -42,6 +43,7 @@ def clean_recipe(data) -> dict:
 
     recipe = {"repo": text("repo", 300), "base": text("base", 100, "main") or "main",
               "publish": text("publish", 10, "branch") or "branch", "setup": lines("setup"), "checks": lines("checks"),
+              "push_checks": lines("push_checks"),
               "requires": text("requires", 4000), "notes": lines("notes", 20, 1000),
               "types": text("types", 100, "bug,feature,task,issue") or "bug,feature,task,issue",
               "sandbox_domains": lines("sandbox_domains", 30, 200)}

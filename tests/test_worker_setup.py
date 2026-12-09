@@ -16,6 +16,7 @@ from issue_lab.server import make_server
 
 RECIPE = {"repo": "https://github.com/example/game.git", "publish": "main", "setup": ["npm ci"],
           "checks": ["python tools/check_project.py smoke", "npm test"], "requires": "Godot 4.7.2 on PATH as `godot`.",
+          "push_checks": ["python tools/check_project.py quick"],
           "notes": ["Run the smoke suite before the combat suite."], "sandbox_domains": ["registry.npmjs.org"]}
 
 
@@ -68,7 +69,8 @@ class WorkerRecipe(Host):
         self.assertIn(f"{self.url}/board-cli.zip", steps)
         self.assertIn("--follow-host", steps)
         for bad, reason in (({**RECIPE, "repo": "file:///etc"}, "repo"), ({**RECIPE, "publish": "everywhere"}, "publish"),
-                            ({**RECIPE, "checks": ["npm test\nrm -rf /"]}, "single line"), ({**RECIPE, "shell": "x"}, "unknown"),
+                            ({**RECIPE, "checks": ["npm test\nrm -rf /"]}, "single line"),
+                            ({**RECIPE, "push_checks": "npm test"}, "push_checks"), ({**RECIPE, "shell": "x"}, "unknown"),
                             ({**RECIPE, "sandbox_domains": ["https://x.com/"]}, "host names")):
             status, answer = self.send("PATCH", f"/p/{self.slug}/api/worker", bad)
             self.assertEqual(status, 400)
@@ -77,7 +79,8 @@ class WorkerRecipe(Host):
     def test_agents_read_and_store_recipes_and_setup_steps_through_tools(self):
         self.assertIn("No worker recipe", self.tool("worker_setup", project=self.slug)["structuredContent"]["steps"])
         self.tool("set_worker_recipe", project=self.slug, **RECIPE)
-        self.assertEqual(self.tool("worker_recipe", project=self.slug)["structuredContent"]["repo"], RECIPE["repo"])
+        recipe = self.tool("worker_recipe", project=self.slug)["structuredContent"]
+        self.assertEqual((recipe["repo"], recipe["push_checks"]), (RECIPE["repo"], RECIPE["push_checks"]))
         steps = self.tool("worker_setup", project=self.slug)["structuredContent"]["steps"]
         self.assertIn(f"--project\n{self.slug}\n", steps)
         self.assertTrue(self.tool("set_worker_recipe", project=self.slug, repo="ftp://nope").get("isError"))
