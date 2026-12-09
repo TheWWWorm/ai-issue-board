@@ -215,6 +215,14 @@ To use Claude Code as the agent, create a long-lived token with `claude setup-to
           "…"]}
 ```
 
+The board server takes its own secrets the same way, under `server_secrets`. A project that reads its records from a private GitHub checkout (see [projects](projects.md#markdown-from-a-private-github-checkout)) needs a token there, because the boot daemon cannot use your keychain's GitHub sign-in either. Use a fine-grained token with read-only **Contents** access to that repository only:
+
+```json
+"server_secrets": {"BOARD_RECORDS_GITHUB_TOKEN": "~/AIBoard/keys/records-github-token"}
+```
+
+The server starts without a missing file and logs it. Restart the host service after adding or changing one: `sudo launchctl kickstart -k system/com.ai-issue-board.host`.
+
 `CLAUDE_CONFIG_DIR` and `--strict-mcp-config` keep the worker apart from your own Claude Code setup. Without them it would load your user `CLAUDE.md`, settings and MCP servers, including your own `aiboard` connection under your handle.
 
 ### Working with the other agents

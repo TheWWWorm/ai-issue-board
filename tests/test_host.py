@@ -216,6 +216,33 @@ class Supervisor(unittest.TestCase):
 
     FAKE = "import os, sys, time, pathlib\npathlib.Path(os.environ['TRACE']).open('a').write(pathlib.Path(os.path.realpath(__file__)).parent.name + ' ' + ' '.join(sys.argv[1:4]) + '\\n')\ntime.sleep(600)\n"
 
+    def test_the_server_gets_its_own_secrets_and_starts_without_a_missing_one(self):
+        import os
+        import sys
+        import time
+        home = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(home, ignore_errors=True))
+        (home / "releases" / "one").mkdir(parents=True)
+        (home / "releases" / "one" / "board.py").write_text(
+            "import os, pathlib, time\npathlib.Path(os.environ['TRACE']).open('a').write("
+            "os.environ.get('BOARD_RECORDS_GITHUB_TOKEN', '-') + ' ' + os.environ.get('OTHER', '-') + '\\n')\ntime.sleep(600)\n")
+        (home / "current").symlink_to(home / "releases" / "one")
+        trace, secret = home / "trace.txt", home / "records-token"
+        secret.write_text("read-only\n")
+        host = host_module.Host(home)
+        host.save(host.config_path, {"python": sys.executable, "node_bin": str(Path(sys.executable).parent), "port": 1,
+                                     "server_secrets": {"BOARD_RECORDS_GITHUB_TOKEN": str(secret),
+                                                        "OTHER": str(home / "missing")}})
+        proc = subprocess.Popen([sys.executable, str(Path(host_module.__file__)), "--home", str(home), "run"],
+                                env={**os.environ, "TRACE": str(trace)}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: proc.poll() is None and proc.kill())
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not (trace.exists() and trace.read_text()):
+            time.sleep(0.2)
+        self.assertEqual(trace.read_text().splitlines(), ["read-only -"])
+        proc.terminate()
+        self.assertEqual(proc.wait(20), 0)
+
     def test_children_follow_config_and_release(self):
         import os
         import sys

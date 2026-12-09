@@ -411,6 +411,7 @@ class Host:
             secrets: dict = {}
             try:
                 wanted = {"server": self.serve_argv()}
+                secrets["server"] = self.config().get("server_secrets", {})
                 for worker in self.config().get("workers", []):
                     if worker.get("enabled", True):
                         wanted["worker:" + worker["worker"]] = self.worker_argv(worker)
@@ -438,9 +439,15 @@ class Host:
                     continue
                 env = self.env()
                 try:
-                    # Secrets reach only this worker's environment; config.json holds file paths, not values.
+                    # Secrets reach only this process's environment; config.json holds file paths, not values.
                     for name, path in secrets.get(key, {}).items():
-                        env[name] = Path(path).expanduser().read_text(encoding="utf-8").strip()
+                        try:
+                            env[name] = Path(path).expanduser().read_text(encoding="utf-8").strip()
+                        except OSError as error:
+                            if key != "server":
+                                raise
+                            # The board stays up without it; only what needs the secret (a private record checkout) fails.
+                            log(f"server starts without {name}: {error}")
                 except OSError as error:
                     if not (entry and entry[1] is None):
                         log(f"{key} waits for its secret: {error}")
