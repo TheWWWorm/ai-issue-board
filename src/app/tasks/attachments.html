@@ -17,6 +17,7 @@
     @if (pending()) {
       <span role="status">Uploading…</span>
     }
+    <span class="tool-actions"><ng-content select="[toolActions]" /></span>
   </div>
 }
 @if (files().length) {

@@ -48,7 +48,7 @@
       /></a>
       <button (click)="store.dialog.set('join')">
         <span class="avatar">{{ store.actor().slice(0, 2).toUpperCase() || '·' }}</span><span
-          >{{ store.joined() ? store.actor() : 'Join workspace'
+          >{{ store.joined() ? store.displayName(store.actor()) : 'Join workspace'
           }}<small>{{ store.joined() ? 'Switch worker' : 'Choose a worker name' }}</small></span
         ><lab-icon class="trail" name="chevrons-up-down" />
       </button>

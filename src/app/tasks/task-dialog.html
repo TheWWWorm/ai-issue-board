@@ -108,7 +108,7 @@
         <h2 id="dialog-title">{{ t.title }}</h2>
         <p class="byline-meta">
           @if (t.author) {
-            <span>Filed by {{ t.author }}</span>
+            <span [title]="t.author">Filed by {{ store.displayName(t.author) }}</span>
           }
           @if (t.created) {
             <span>opened <time [attr.datetime]="t.created">{{ t.created | date: 'mediumDate' }}</time></span>
@@ -166,7 +166,7 @@
                 t.worker
                   ? t.worker === store.actor()
                     ? 'Release claim'
-                    : 'Claimed by ' + t.worker
+                    : 'Claimed by ' + store.displayName(t.worker)
                   : 'Claim issue'
               }}
             </button>
@@ -236,10 +236,10 @@
           </div>
           @for (n of recentNotes(); track n) {
             <div class="note">
-              <span class="avatar mini" aria-hidden="true">{{ initials(n.by || '?') }}</span>
+              <span class="avatar mini" aria-hidden="true">{{ initials(store.displayName(n.by || '?')) }}</span>
               <div class="note-body">
               <header class="byline">
-                <strong>{{ n.by }}</strong><time [attr.datetime]="n.at">{{
+                <strong [title]="n.by">{{ store.displayName(n.by) }}</strong><time [attr.datetime]="n.at">{{
                   n.at | date: 'medium'
                 }}</time>
               </header>

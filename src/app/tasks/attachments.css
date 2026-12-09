@@ -21,6 +21,16 @@
 .hint {
   color: var(--muted);
 }
+/* Buttons a form places on the attach line, such as a reply's Send. */
+.tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+.tool-actions:empty {
+  display: none;
+}
 .choose {
   display: inline-flex;
   position: relative;

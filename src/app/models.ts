@@ -51,7 +51,7 @@ export interface Question {
   asked_at: string;
   items: string[];
   options: string[];
-  replies: (Note & { images?: string[] })[];
+  replies: (Note & { images?: string[]; role?: string })[];
   images: string[];
 }
 export interface Bundle {

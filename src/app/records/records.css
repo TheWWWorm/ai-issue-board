@@ -1,130 +1,151 @@
-.question {
-  border-inline-start: 4px solid var(--line);
-  padding: 14px 18px;
-  display: grid;
-  gap: 8px;
-}
+/* Laid out like the classic board's questions: one readable column, small type, one action line. */
 .questions {
+  max-width: 920px;
   display: grid;
   gap: 12px;
+  font-size: 13px;
+}
+.question {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 6px;
+}
+.question[data-state='open'] {
+  border-left-color: var(--new);
+}
+.question[data-state='answered'] {
+  border-left-color: var(--resolved);
+}
+.question[data-state='closed'] {
+  opacity: 0.8;
 }
 .q-toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 6px 14px;
   flex-wrap: wrap;
-  font-size: 13px;
 }
 .q-toolbar select {
-  padding: 5px 8px;
+  padding: 4px 8px;
   margin-left: 6px;
 }
 .q-head {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  font-size: 12px;
+  align-items: baseline;
+  gap: 8px;
+}
+.q-head h2 {
+  flex: 1;
+  font-size: 15px;
+  line-height: 1.35;
+  letter-spacing: -0.1px;
+  overflow-wrap: anywhere;
 }
 .q-head .state {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-.reply-count {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.question h2 {
-  font-size: 17px;
-  line-height: 1.35;
-  letter-spacing: -0.2px;
-}
-/* The context and thread read on the left; the answer sits beside them instead of below. */
-.q-body {
-  display: grid;
-  gap: 12px 24px;
-  align-items: start;
-}
-@container board (min-width: 860px) {
-  .q-body.answering {
-    grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
-  }
-}
-.q-main {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-.context {
-  max-width: 85ch;
-}
-.q-answer {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-.q-answer form {
-  max-width: none;
-}
-.options {
-  display: grid;
-  gap: 6px;
-}
-.options button {
-  justify-content: flex-start;
-  text-align: left;
-  font-weight: 550;
-  padding: 8px 10px;
-}
-.q-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-}
-.thread {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 10px;
-  border-top: 1px solid var(--line);
-  padding-top: 10px;
-}
-.reply {
-  display: flex;
-  gap: 10px;
-}
-.reply > div {
-  min-width: 0;
-}
-.reply p {
-  margin-top: 2px;
-}
-.q-actions {
-  justify-content: space-between;
-  font-size: 13px;
-}
-.question[data-state='open'] {
-  border-inline-start-color: #c2943d;
-}
-.question[data-state='answered'] {
-  border-inline-start-color: #64956c;
+  white-space: nowrap;
+  align-self: start;
 }
 .question[data-state='open'] .state {
   color: light-dark(#77551c, #f2cf90);
   background: light-dark(#f9edcf, #4b3c26);
 }
-.related {
+.q-meta,
+.who {
+  font-size: 12px;
+  color: var(--muted);
+}
+.q-meta time,
+.who time {
+  font-size: inherit;
+}
+.name {
+  color: var(--ink);
+  font-weight: 600;
+}
+.q-items,
+.q-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.q-item {
+  display: inline-flex;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 2px 8px;
+  text-decoration: none;
+  font-size: 12px;
+}
+.q-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 52ch;
+  color: var(--ink);
+}
+.q-item:hover {
+  border-color: var(--accent);
+}
+.context {
+  background: var(--soft);
+  border-radius: 6px;
+  padding: 8px 10px;
+  line-height: 1.45;
+}
+.reply {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.reply.owner {
+  background: var(--soft);
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.options {
   display: grid;
-  gap: 5px;
+  justify-items: start;
+  gap: 2px;
 }
-.related a {
-  width: fit-content;
+.options button {
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  justify-content: flex-start;
+  font-weight: 500;
+  padding: 3px 8px;
+  margin-left: -8px;
 }
-.related b {
-  margin-right: 4px;
+.options button:hover {
+  border-color: var(--line);
+}
+.reply-label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.reply-label textarea {
+  width: 100%;
+  min-height: 56px;
+  font-weight: 400;
+  color: var(--ink);
+}
+.question form button {
+  padding: 5px 11px;
+}
+.classic {
+  font-size: 12px;
 }
 .entries {
   margin-top: 12px;

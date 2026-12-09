@@ -96,7 +96,7 @@ test('two clients exchange a handoff and see the same claim', async ({ host, pag
     await page.getByRole('button', { name: 'Save note' }).click();
     await expect(page.getByText('Ready for a second reader', { exact: true })).toBeVisible();
     await remote.getByRole('button', { name: /Review public changelog/ }).click();
-    await expect(remote.getByRole('button', { name: 'Claimed by alex' })).toBeDisabled();
+    await expect(remote.getByRole('button', { name: /^Claimed by \S/ })).toBeDisabled();
     for (const client of [page, remote]) {
       await client.getByRole('button', { name: 'Close panel' }).click();
       await client.getByRole('link', { name: 'Messages', exact: true }).click();
@@ -1039,7 +1039,7 @@ test('workers carry creature names the owner can rename, and stages show their i
   await expect(name).not.toHaveText('Office Kraken');
 });
 
-test('a question puts its answer beside the context on a wide screen and below it on a phone', async ({
+test('a question keeps one readable column with its reply actions on the attach line', async ({
   page,
   host,
 }) => {
@@ -1047,14 +1047,12 @@ test('a question puts its answer beside the context on a wide screen and below i
   await page.goto(host);
   await page.getByRole('link', { name: /^Questions/ }).click();
   const question = page.locator('article.question').first();
-  const box = async (selector: string) => (await question.locator(selector).boundingBox())!;
-  let main = await box('.q-main'),
-    answer = await box('.q-answer');
-  expect(answer.x).toBeGreaterThanOrEqual(main.x + main.width);
-  expect(Math.abs(answer.y - main.y)).toBeLessThan(2);
+  expect((await question.boundingBox())!.width).toBeLessThanOrEqual(920);
+  const attach = (await question.getByText('Attach files', { exact: true }).boundingBox())!;
+  const send = (await question.getByRole('button', { name: 'Send reply' }).boundingBox())!;
+  expect(Math.abs(attach.y + attach.height / 2 - (send.y + send.height / 2))).toBeLessThan(4);
+  expect(send.x).toBeGreaterThan(attach.x + attach.width);
   await page.setViewportSize({ width: 390, height: 844 });
-  main = await box('.q-main');
-  answer = await box('.q-answer');
-  expect(answer.y).toBeGreaterThanOrEqual(main.y + main.height);
+  await expect(question.getByRole('button', { name: 'Send reply' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

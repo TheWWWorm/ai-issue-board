@@ -88,7 +88,7 @@
           <option value="">All workers</option>
           <option value="-">Unclaimed</option>
           @for (w of store.team().workers; track w.name) {
-            <option [value]="w.name">{{ w.name }}</option>
+            <option [value]="w.name">{{ store.displayName(w.name) }} ({{ w.name }})</option>
           }
         </select></label
       >
@@ -97,7 +97,9 @@
         <select [ngModel]="author()" (ngModelChange)="author.set($event)">
           <option value="">Any author</option>
           @for (a of authors(); track a) {
-            <option [value]="a">{{ a }}</option>
+            <option [value]="a">
+              {{ store.displayName(a) === a ? a : store.displayName(a) + ' (' + a + ')' }}
+            </option>
           }
         </select></label
       >
