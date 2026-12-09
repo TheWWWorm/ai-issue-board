@@ -1102,3 +1102,41 @@ test('activity rows line up and every time reads as a 24-hour clock', async ({ p
   for (const time of times) expect(time).toMatch(/\d{2}:\d{2}:\d{2}$/);
   expect(times.join(' ')).not.toMatch(/\b[AP]M\b/);
 });
+
+test('claiming an issue moves it to Active and claimed issues lead the list', async ({
+  page,
+  host,
+}) => {
+  const api = host + '/api/';
+  for (const title of ['Urgent but unclaimed', 'Minor but claimed']) {
+    const priority = title.startsWith('Urgent') ? 1 : 4;
+    expect((await page.request.post(api + 'items', { data: { title, priority } })).ok()).toBe(true);
+  }
+  const items = (await (await page.request.get(api + 'board')).json()).items;
+  const minor = items.find((t: { title: string }) => t.title === 'Minor but claimed');
+  await page.request.post(api + 'team/join', { data: { worker: 'builder', kind: 'agent' } });
+  const claimed = await page.request.post(api + 'team/claim', {
+    data: { worker: 'builder', item: minor.id },
+  });
+  expect((await claimed.json()).status).toBe('active');
+  await page.goto(host);
+  const active = page
+    .locator('.lane')
+    .filter({ has: page.getByRole('heading', { name: 'Active' }) });
+  await expect(active.locator('.card').filter({ hasText: 'Minor but claimed' })).toBeVisible();
+  await page.getByRole('button', { name: 'List' }).click();
+  const rows = page.locator('table tbody tr');
+  await expect(rows.filter({ hasText: 'Urgent but unclaimed' })).toBeVisible();
+  const titles = await rows.allTextContents();
+  const unclaimed = titles.findIndex((t) => t.includes('Urgent but unclaimed'));
+  const mine = titles.findIndex((t) => t.includes('Minor but claimed'));
+  expect(mine).toBeGreaterThanOrEqual(0);
+  expect(mine).toBeLessThan(unclaimed);
+  // Every claimed row comes before every unclaimed one.
+  const workers = await rows.evaluateAll((all) =>
+    all.map((row) => !row.textContent!.includes('Unclaimed')),
+  );
+  expect(workers.indexOf(false) === -1 || workers.lastIndexOf(true) < workers.indexOf(false)).toBe(
+    true,
+  );
+});

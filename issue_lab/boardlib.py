@@ -1008,6 +1008,8 @@ class Board:
             elif owner and owner != worker:
                 raise Conflict(f"{ident} is claimed by {owner}")
 
+            # Active means someone holds the issue: a claim starts new work, and a release hands active work back.
+            moves = {"new": "active"} if not release else {"active": "new"}
             if release and owner:
                 decided.pop("worker")
                 decided.pop("claimed_at", None)
@@ -1020,8 +1022,14 @@ class Board:
                 action = "Claimed task"
             else:
                 return {"item": ident, "worker": owner or "", "status": current["status"]}
+            status = current["status"]
+            if status in moves:
+                status = moves[status]
+                decided["status"], decided["status_from"] = status, current["source_status"]
+                overlay.setdefault("activity", []).append({"at": utc_now(), "actor": worker[:60],
+                    "text": f"{current['status']} → {status}", "item": ident})
             decided.setdefault("notes", []).append({"text": action, "at": utc_now(), "by": worker})
-        return {"item": ident, "worker": "" if release else worker, "status": current["status"]}
+        return {"item": ident, "worker": "" if release else worker, "status": status}
 
     def set_item(self, ident: str, *, actor: str = "", **changes) -> dict:
         """Change board fields. `status=None` returns the entry to its source's status."""

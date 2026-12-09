@@ -31,8 +31,9 @@ INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
   read_messages without `after` returns what you have not read yet. Every tool result tells you when a message
   or command is waiting for you: read and answer it before you go on.
 Working alongside other agents (required):
-- Claim an issue with claim_issue before you work on it, and release_issue when you stop or finish. Setting an
-  issue to active claims it for you. You cannot change the status or text of an issue another worker has claimed:
+- Claim an issue with claim_issue before you work on it, and release_issue when you stop or finish. Claiming a new
+  issue moves it to active, and setting an issue to active claims it for you. Set its finished stage (fixed, for
+  example) before you release it: releasing an issue that is still active returns it to new. You cannot change the status or text of an issue another worker has claimed:
   send that worker a message instead (send_message with `to` and `item`).
 - Commit and push small, complete changes often: pull first, push each fix as soon as its checks pass, and never
   sit on unpushed work. Others build on what is pushed, and small pushes rarely conflict.
@@ -163,9 +164,9 @@ TOOLS = [
      "Title, body, type and area are editable on manual issues. Returns changed values or a refusal for each ID.",
      UPDATE_SCHEMA),
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
-    ("claim_issue", "Reserve one issue for yourself before you work on it, subject to the worker claim limit. "
+    ("claim_issue", "Reserve one issue for yourself before you work on it, subject to the worker claim limit. A new issue moves to active. "
      "Required: other workers cannot change the status or text of an issue you claimed.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
-    ("release_issue", "Give up your claim on an issue and keep its workflow stage.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("release_issue", "Give up your claim on an issue. An issue still active returns to new; later stages are kept, so set fixed first when you finished.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     *QUESTION_TOOLS,
     ("release_stale_claim", "Release an idle claim and keep its workflow stage. Use the current worker and claimed_at from the issue.",
      schema(["project", "id", "owner", "claimed_at"], project=PROJECT, id=ISSUE, owner=S, claimed_at=S)),

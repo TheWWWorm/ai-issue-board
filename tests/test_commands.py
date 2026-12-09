@@ -351,6 +351,21 @@ class McpEndpoint(Host):
         done = self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", status="fixed")
         self.assertFalse(done.get("isError"), done)
 
+    def test_claiming_starts_new_work_and_releasing_hands_it_back(self):
+        issue = lambda: self.tool("get_issue", project="hub", id="TASK-1")["structuredContent"]
+        self.assertEqual(issue()["status"], "new")
+        claimed = self.tool("claim_issue", project="hub", id="TASK-1")
+        self.assertEqual(claimed["structuredContent"]["status"], "active")
+        self.assertEqual((issue()["status"], issue()["worker"]), ("active", "win-codex"))
+        released = self.tool("release_issue", project="hub", id="TASK-1")
+        self.assertEqual(released["structuredContent"]["status"], "new")
+        self.assertEqual((issue()["status"], issue()["worker"]), ("new", ""))
+        # Work further along keeps its stage when it is claimed or released.
+        self.tool("update_issue", project="hub", id="TASK-1", status="fixed")
+        self.tool("claim_issue", project="hub", id="TASK-1")
+        self.tool("release_issue", project="hub", id="TASK-1")
+        self.assertEqual(issue()["status"], "fixed")
+
     def test_changed_instructions_reach_connected_agents_once(self):
         def extra(worker):
             return [c["text"] for c in self.tool("stats", worker=worker, project="hub")["content"][1:]]
@@ -431,7 +446,9 @@ class McpEndpoint(Host):
         expected = {"title": "Renderer bug", "body": "New details", "type": "bug", "area": "Graphics",
                     "tags": ["also", "keep"], "bundle": bundle, "status": "active", "priority": 2}
         for row in (first, last):
-            self.assertEqual({key: row["changed"][key]["after"] for key in expected}, expected)
+            # Asking for active claims the issue first, and the claim itself moves it to active.
+            self.assertEqual({key: row["changed"][key]["after"] for key in expected if key != "status"},
+                             {key: value for key, value in expected.items() if key != "status"})
             saved = self.tool("get_issue", worker="mac-codex", project="hub", id=row["id"])["structuredContent"]
             self.assertEqual({key: saved[key] for key in expected}, expected)
         self.assertEqual(first["changed"]["tags"]["before"], ["old"])

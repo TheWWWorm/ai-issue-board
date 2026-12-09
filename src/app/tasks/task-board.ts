@@ -54,28 +54,33 @@ export class TaskBoard {
   );
   readonly filtered = computed(() => {
     const words = this.query().toLowerCase().trim().split(/\s+/);
-    return this.store
-      .items()
-      .filter((t) => {
-        const haystack = [t.id, t.title, t.area, t.type, t.worker, ...t.tags]
-          .join(' ')
-          .toLowerCase();
-        return (
-          words.every((w) => haystack.includes(w)) &&
-          (!this.stage() || t.status === this.stage()) &&
-          (!this.type() || this.type() === t.type) &&
-          (!this.source() || this.source() === t.source) &&
-          (!this.bundle() || this.bundle() === t.bundle) &&
-          (!this.owner() || (t.worker || '-') === this.owner()) &&
-          (!this.author() || t.author === this.author()) &&
-          (!this.area() || t.area === this.area()) &&
-          (!this.priority() || String(t.priority) === this.priority())
-        );
-      })
-      .sort(
-        (a, b) =>
-          (a.priority || 9) - (b.priority || 9) || (b.created || '').localeCompare(a.created || ''),
-      );
+    return (
+      this.store
+        .items()
+        .filter((t) => {
+          const haystack = [t.id, t.title, t.area, t.type, t.worker, ...t.tags]
+            .join(' ')
+            .toLowerCase();
+          return (
+            words.every((w) => haystack.includes(w)) &&
+            (!this.stage() || t.status === this.stage()) &&
+            (!this.type() || this.type() === t.type) &&
+            (!this.source() || this.source() === t.source) &&
+            (!this.bundle() || this.bundle() === t.bundle) &&
+            (!this.owner() || (t.worker || '-') === this.owner()) &&
+            (!this.author() || t.author === this.author()) &&
+            (!this.area() || t.area === this.area()) &&
+            (!this.priority() || String(t.priority) === this.priority())
+          );
+        })
+        // Claimed issues come first, so the work in progress leads every lane and the list.
+        .sort(
+          (a, b) =>
+            Number(!a.worker) - Number(!b.worker) ||
+            (a.priority || 9) - (b.priority || 9) ||
+            (b.created || '').localeCompare(a.created || ''),
+        )
+    );
   });
   readonly columns = computed(() =>
     lanes
