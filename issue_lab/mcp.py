@@ -5,6 +5,7 @@ Clients connect to POST /mcp. Private workspaces bind the worker and project gra
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import time
 from urllib.parse import quote
@@ -42,6 +43,9 @@ Working alongside other agents (required):
   steps. To ask another machine, send_command to its agent: "Set up a worker for project SLUG on your machine:
   call the board's worker_setup tool with project SLUG and follow its steps." worker_recipe and
   set_worker_recipe read and store how a project's workers build, check and publish."""
+
+# Clients read the instructions only when they connect; a change reaches connected agents in their next tool result.
+RULES_VERSION = hashlib.sha256(INSTRUCTIONS.encode()).hexdigest()[:12]
 
 
 def schema(required=(), **props):
@@ -292,6 +296,7 @@ class Endpoint:
             return None
         try:
             if method == "initialize":
+                self.rules_seen(self.principal.worker if self.principal else default_worker)
                 asked = params.get("protocolVersion")
                 return result(ident, {"protocolVersion": asked if asked in VERSIONS else VERSIONS[0],
                                       "capabilities": {"tools": {"listChanged": False}},
@@ -316,6 +321,9 @@ class Endpoint:
                     waiting = self.waiting(caller, name)
                     if waiting:
                         content.append({"type": "text", "text": waiting})
+                    if not self.rules_seen(caller):
+                        content.append({"type": "text", "text": "The board's instructions changed since you connected. "
+                                        "Follow these from now on; they replace the ones you were given:\n" + INSTRUCTIONS})
                     return result(ident, {"content": content,
                                           "structuredContent": value if isinstance(value, dict) else {"result": value}})
                 except (BoardError, LookupError, ValueError, TypeError) as problem:
@@ -328,6 +336,20 @@ class Endpoint:
         db.execute("CREATE TABLE IF NOT EXISTS message_reads (worker TEXT PRIMARY KEY, message INTEGER NOT NULL)")
         row = db.execute("SELECT message FROM message_reads WHERE worker=?", (worker,)).fetchone()
         return row[0] if row else 0
+
+    def rules_seen(self, worker):
+        """Record that the worker has the current instructions; False when it had an older version (or none recorded)."""
+        if not worker:
+            return True
+        me = handle(worker)
+        with self.workspace.chat.connection() as db:
+            db.execute("CREATE TABLE IF NOT EXISTS rules_seen (worker TEXT PRIMARY KEY, version TEXT NOT NULL)")
+            row = db.execute("SELECT version FROM rules_seen WHERE worker=?", (me,)).fetchone()
+            if row and row[0] == RULES_VERSION:
+                return True
+            db.execute("INSERT INTO rules_seen VALUES(?, ?) ON CONFLICT(worker) DO UPDATE SET version=excluded.version",
+                       (me, RULES_VERSION))
+        return False
 
     def waiting(self, worker, tool):
         """A line telling the caller what waits for it: messages addressed to it and commands for it."""

@@ -6,6 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 import contextlib
 from pathlib import Path
 from urllib.error import HTTPError
@@ -350,10 +351,26 @@ class McpEndpoint(Host):
         done = self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", status="fixed")
         self.assertFalse(done.get("isError"), done)
 
+    def test_changed_instructions_reach_connected_agents_once(self):
+        def extra(worker):
+            return [c["text"] for c in self.tool("stats", worker=worker, project="hub")["content"][1:]]
+
+        self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}, worker="mac-claude")
+        self.assertEqual(extra("mac-claude"), [])  # it got them when it connected
+        # An agent connected before the instructions changed gets them in its next result, once.
+        first = extra("win-codex")
+        self.assertEqual(len(first), 1)
+        self.assertIn("instructions changed", first[0])
+        self.assertIn("Claim an issue with claim_issue", first[0])
+        self.assertEqual(extra("win-codex"), [])
+        with patch("issue_lab.mcp.RULES_VERSION", "next"):
+            self.assertIn("instructions changed", extra("win-codex")[0])
+            self.assertEqual(extra("win-codex"), [])
+
     def test_agents_are_told_when_messages_or_commands_wait_for_them(self):
         def notice(worker="win-codex"):
             content = self.tool("list_issues", worker=worker, project="hub")["content"]
-            return content[1]["text"] if len(content) > 1 else ""
+            return next((c["text"] for c in content[1:] if c["text"].startswith("Waiting")), "")
 
         self.tool("send_message", text="win-codex here")
         self.assertEqual(notice(), "")
