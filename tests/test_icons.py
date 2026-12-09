@@ -21,8 +21,13 @@ class BundledIcons(unittest.TestCase):
             if path.suffix == ".html":
                 used |= set(re.findall(r'<lab-icon name="([a-z0-9-]+)"', path.read_text(encoding="utf-8")))
             elif path.suffix == ".ts":
-                used |= set(re.findall(r"\bicon: *'([a-z0-9-]+)'", path.read_text(encoding="utf-8")))
+                text = path.read_text(encoding="utf-8")
+                used |= set(re.findall(r"\bicon: *'([a-z0-9-]+)'", text))
+                # Maps from a stage, priority or type to its icon, such as stageIcons in models.ts.
+                for block in re.findall(r"\w+Icons\b[^=]*= *\{([^}]*)\}", text):
+                    used |= set(re.findall(r"'([a-z0-9-]+)'", block))
         self.assertIn("wrench", used)
+        self.assertIn("package-check", used)
         self.assertEqual(used - bundled, set())
         for name in used:
             self.assertTrue((ROOT / "node_modules" / "lucide-static" / "icons" / f"{name}.svg").is_file(), name)

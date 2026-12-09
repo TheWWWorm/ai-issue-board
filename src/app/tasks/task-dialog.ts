@@ -7,7 +7,7 @@ import { SourceContent } from './source-content';
 import { TaskFields } from './task-fields';
 import { Store } from '../store';
 import { Icon } from '../icon';
-import { classicItem, labels } from '../models';
+import { classicItem, initials, labels, priorityIcons, stageIcons, typeIcon } from '../models';
 
 @Component({
   selector: 'lab-task-dialog',
@@ -21,6 +21,10 @@ export class TaskDialog implements AfterViewInit {
   readonly recordLink = recordLink;
   readonly classicItem = classicItem;
   readonly labels = labels;
+  readonly stageIcons = stageIcons;
+  readonly priorityIcons = priorityIcons;
+  readonly typeIcon = typeIcon;
+  readonly initials = initials;
   readonly recentNotes = computed(() => [...(this.store.selected()?.notes ?? [])].reverse());
   readonly issueFiles = computed(() => {
     const task = this.store.selected();

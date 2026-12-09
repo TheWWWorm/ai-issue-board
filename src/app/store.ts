@@ -21,6 +21,18 @@ export class Store {
   readonly online = signal(false);
   readonly selected = signal<Detail | null>(null);
   readonly byId = computed(() => new Map(this.items().map((t) => [t.id, t])));
+  /** Each worker's display name (a creature name or one the owner chose), by handle. */
+  readonly names = computed(
+    () =>
+      new Map(
+        [...this.globalTeam().workers, ...this.team().workers]
+          .filter((w) => w.display)
+          .map((w) => [w.name, w.display!]),
+      ),
+  );
+  displayName(handle: string) {
+    return this.names().get(handle) || handle;
+  }
   followIssue(event: MouseEvent, id: string) {
     if (
       event.button === 0 &&

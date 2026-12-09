@@ -99,6 +99,8 @@ export interface ActivityLine {
 }
 export interface Worker {
   name: string;
+  /** Friendly name shown beside the handle: a creature name by default, renameable. */
+  display?: string;
   kind: string;
   seen: string;
   doing?: ActivityLine | null;
@@ -128,3 +130,34 @@ export const labels: Record<string, string> = Object.fromEntries(
   lanes.map((l) => [l.state, l.name]),
 );
 export const classicItem = (id: string) => 'classic#board?item=' + encodeURIComponent(id);
+/** Icons shown beside the text label of each stage, priority, type and question state. */
+export const stageIcons: Record<string, string> = {
+  new: 'circle-dashed',
+  active: 'circle-dot',
+  fixed: 'git-commit-horizontal',
+  tested: 'circle-check',
+  verified: 'package-check',
+  closed: 'circle-slash-2',
+};
+export const priorityIcons: Record<number, string> = {
+  1: 'triangle-alert',
+  2: 'signal-high',
+  3: 'signal-medium',
+  4: 'signal-low',
+};
+export const typeIcons: Record<string, string> = {
+  bug: 'bug',
+  feature: 'sparkles',
+  task: 'list-todo',
+  issue: 'circle-help',
+  finding: 'scan-search',
+};
+export const typeIcon = (type: string) => typeIcons[type] || 'circle-help';
+export const questionIcons: Record<string, string> = {
+  open: 'message-circle-question',
+  answered: 'circle-check',
+  closed: 'circle-slash-2',
+};
+export const initials = (name: string) =>
+  (name.match(/[a-z0-9]+/gi) || [name]).slice(0, 2).map((w) => w[0]).join('').toUpperCase() ||
+  name.slice(0, 2).toUpperCase();

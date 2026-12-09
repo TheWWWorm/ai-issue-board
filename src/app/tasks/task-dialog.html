@@ -6,9 +6,16 @@
   aria-labelledby="dialog-title"
 >
   <div class="line dialog-bar">
-    <span class="eyebrow">{{
-      store.dialog() === 'detail' ? store.selected()?.id : 'Workspace'
-    }}</span><button class="quiet" aria-label="Close panel" (click)="dismiss()">
+    @if (store.dialog() === 'detail' && store.selected(); as t) {
+      <span class="detail-crumb"
+        ><span class="stage" [attr.data-stage]="t.status"
+          ><lab-icon [name]="stageIcons[t.status]" />{{ labels[t.status] }}</span
+        ><span class="eyebrow">{{ t.id }}</span></span
+      >
+    } @else {
+      <span class="eyebrow">Workspace</span>
+    }
+    <button class="quiet" aria-label="Close panel" (click)="dismiss()">
       <lab-icon name="x" /> Close
     </button>
   </div>
@@ -99,44 +106,58 @@
     @case ('detail') {
       @if (store.selected(); as t) {
         <h2 id="dialog-title">{{ t.title }}</h2>
-        @if (t.url) {
-          <a [href]="t.url" target="_blank" rel="noopener">Open issue on GitHub ↗</a>
-        } @else if (t.path) {
-          <a
-            [href]="recordLink(t.path) + (t.line ? '#L' + t.line : '')"
-            target="_blank"
-            rel="noopener"
-            >Open source record ↗</a
-          >
-        }
-        <div class="issue-toolbar">
-          <div class="row">
-            <span class="pill">{{ t.type }}</span>
-            @if (t.area) {
-              <span class="pill">{{ t.area }}</span>
-            }
-            @if (t.priority) {
-              <span class="pill">P{{ t.priority }}</span>
-            }
-            @if (t.author) {
-              <span class="pill">Filed by {{ t.author }}</span>
-            }
-          </div>
-          <div class="row issue-actions">
-            <label
-              >Stage
-              <select
-                aria-label="Stage"
-                [ngModel]="t.status"
-                (change)="changeStatus($event)"
-                [disabled]="busy"
-              >
-                <option value="auto">Follow source status</option>
-                @for (s of store.board()?.meta?.statuses; track s) {
-                  <option [value]="s">{{ labels[s] }}</option>
-                }
-              </select></label
+        <p class="byline-meta">
+          @if (t.author) {
+            <span>Filed by {{ t.author }}</span>
+          }
+          @if (t.created) {
+            <span>opened <time [attr.datetime]="t.created">{{ t.created | date: 'mediumDate' }}</time></span>
+          }
+          @if (t.updated) {
+            <span>updated <time [attr.datetime]="t.updated">{{ t.updated | date: 'medium' }}</time></span>
+          }
+          @if (t.url) {
+            <a [href]="t.url" target="_blank" rel="noopener">Open issue on GitHub ↗</a>
+          } @else if (t.path) {
+            <a
+              [href]="recordLink(t.path) + (t.line ? '#L' + t.line : '')"
+              target="_blank"
+              rel="noopener"
+              >Open source record ↗</a
             >
+          }
+        </p>
+        <dl class="props">
+          <dt><label for="issue-stage">Stage</label></dt>
+          <dd>
+            <span class="stage" [attr.data-stage]="t.status"
+              ><lab-icon [name]="stageIcons[t.status]"
+            /></span>
+            <select
+              id="issue-stage"
+              aria-label="Stage"
+              [ngModel]="t.status"
+              (change)="changeStatus($event)"
+              [disabled]="busy"
+            >
+              <option value="auto">Follow source status</option>
+              @for (s of store.board()?.meta?.statuses; track s) {
+                <option [value]="s">{{ labels[s] }}</option>
+              }
+            </select>
+          </dd>
+          <dt>Worker</dt>
+          <dd>
+            @if (t.worker) {
+              <span class="person"
+                ><span class="avatar mini">{{ initials(t.worker) }}</span>{{
+                  store.displayName(t.worker)
+                }}
+                @if (store.displayName(t.worker) !== t.worker) {
+                  <small>{{ t.worker }}</small>
+                }
+              </span>
+            }
             <button
               (click)="claim()"
               [disabled]="busy || (!!t.worker && t.worker !== store.actor())"
@@ -149,8 +170,32 @@
                   : 'Claim issue'
               }}
             </button>
-          </div>
-        </div>
+          </dd>
+          <dt>Priority</dt>
+          <dd>
+            @if (t.priority) {
+              <span [class]="'prio p' + t.priority"
+                ><lab-icon [name]="priorityIcons[t.priority]" />P{{ t.priority }}</span
+              >
+            } @else {
+              <span class="muted">None</span>
+            }
+          </dd>
+          <dt>Type</dt>
+          <dd><span class="pill type"><lab-icon [name]="typeIcon(t.type)" />{{ t.type }}</span></dd>
+          @if (t.area) {
+            <dt>Area</dt>
+            <dd><span class="pill">{{ t.area }}</span></dd>
+          }
+          @if (t.tags.length) {
+            <dt>Tags</dt>
+            <dd class="tags">
+              @for (tag of t.tags; track tag) {
+                <span class="pill">{{ tag }}</span>
+              }
+            </dd>
+          }
+        </dl>
         <section class="report">
           <lab-attachments [immediate]="true" (uploaded)="attachToIssue($event)">
             <h3>Description</h3>
@@ -191,6 +236,8 @@
           </div>
           @for (n of recentNotes(); track n) {
             <div class="note">
+              <span class="avatar mini" aria-hidden="true">{{ initials(n.by || '?') }}</span>
+              <div class="note-body">
               <header class="byline">
                 <strong>{{ n.by }}</strong><time [attr.datetime]="n.at">{{
                   n.at | date: 'medium'
@@ -203,6 +250,7 @@
                 [files]="n.images || []"
                 label="Note attachment"
               />
+              </div>
             </div>
           } @empty {
             <p class="muted">No notes yet.</p>

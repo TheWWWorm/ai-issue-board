@@ -98,9 +98,9 @@ p {
   margin: 0;
 }
 h1 {
-  font-size: clamp(30px, 3vw, 43px);
-  line-height: 1.15;
-  letter-spacing: -1.9px;
+  font-size: clamp(24px, 2.2vw, 30px);
+  line-height: 1.2;
+  letter-spacing: -0.8px;
 }
 h2 {
   font-size: 20px;
@@ -119,10 +119,10 @@ small {
   justify-content: space-between;
   gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  margin-bottom: 18px;
 }
 .page-title p {
-  margin-top: 7px;
+  margin-top: 3px;
   color: var(--muted);
 }
 .avatar {
@@ -273,6 +273,22 @@ time {
   background: var(--soft);
   color: var(--accent);
 }
+/* Priority badge: P1 and P2 are coloured below; the icon repeats the level for a quick scan. */
+.prio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font:
+    650 10px/1.5 ui-monospace,
+    monospace;
+  border-radius: 4px;
+  padding: 1px 5px;
+  background: var(--soft);
+  color: var(--ink);
+}
+.prio lab-icon {
+  font-size: 11px;
+}
 .prio.p1 {
   background: var(--p1);
   color: light-dark(white, #11141a);
@@ -310,4 +326,55 @@ time {
   border-radius: 8px;
   display: grid;
   place-items: center;
+}
+
+/* A stage's icon takes the stage's colour wherever its label appears. */
+.stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stage lab-icon {
+  font-size: 15px;
+}
+.stage[data-stage='new'] lab-icon {
+  color: var(--new);
+}
+.stage[data-stage='active'] lab-icon {
+  color: var(--active);
+}
+.stage[data-stage='fixed'] lab-icon {
+  color: var(--fixed);
+}
+.stage[data-stage='tested'] lab-icon {
+  color: var(--tested);
+}
+.stage[data-stage='verified'] lab-icon {
+  color: var(--verified);
+}
+.stage[data-stage='closed'] lab-icon {
+  color: var(--closed);
+}
+/* The summary line under a page title. */
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: -12px 0 16px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.stats li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.stats strong {
+  color: var(--ink);
+  font-size: 14px;
+}
+.stats lab-icon {
+  color: var(--accent);
 }

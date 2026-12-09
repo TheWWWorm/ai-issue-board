@@ -5,6 +5,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -186,6 +187,37 @@ class WorkspaceHost(unittest.TestCase):
         self.assertEqual(self.call(second + "workspace/team/messages")[1][0]["images"], ["cursed-lands/" + file])
         self.assertEqual(self.call(second + "team/messages")[1], [])
         self.assertEqual(self.call(second + "workspace/team/messages", {"worker": "sam", "images": ["demiurges/" + file]})[0], 400)
+
+    def test_workers_get_distinct_creature_names_the_owner_can_change(self):
+        creatures = json.loads((Path(__file__).parents[1] / "issue_lab" / "creatures.json").read_text())["names"]
+        for worker in ("desktop-6d9mf31-claude", "laptop-bidqof64-claude", "mac-claude"):
+            self.call("/api/workspace/team/join", {"worker": worker, "kind": "agent"})
+        names = lambda: {w["name"]: w["display"] for w in self.call("/api/workspace/team")[1]["workers"]}
+        given = names()
+        self.assertEqual(len(set(given.values())), 3)
+        self.assertTrue(set(given.values()) <= set(creatures))
+        self.assertEqual(names(), given)  # assigned once, then kept
+
+        renamed = self.call("/api/workspace/team/rename", {"name": "mac-claude", "display": "  The   Host "})
+        self.assertEqual(renamed, (200, {"name": "mac-claude", "display": "The Host", "by": ""}))
+        self.assertEqual(names()["mac-claude"], "The Host")
+        clash = self.call("/api/workspace/team/rename", {"name": "laptop-bidqof64-claude", "display": "the host"})
+        self.assertEqual(clash[0], 409)
+        for bad in ({"name": "nobody", "display": "Ghost"}, {"name": "mac-claude", "display": "x" * 41},
+                    {"name": "mac-claude", "display": "two\nlines"}):
+            self.assertEqual(self.call("/api/workspace/team/rename", bad)[0], 400, bad)
+        self.call("/api/workspace/team/rename", {"name": "mac-claude", "display": ""})
+        self.assertEqual(names()["mac-claude"], given["mac-claude"])
+
+    def test_creature_names_run_on_with_numbers_when_the_list_is_used_up(self):
+        from issue_lab import team
+        with patch.object(team, "creature_names", lambda: ["Griffon", "Kraken"]):
+            for worker in ("a1", "b2", "c3", "d4", "e5"):
+                self.call("/api/workspace/team/join", {"worker": worker, "kind": "agent"})
+            shown = sorted(w["display"] for w in self.call("/api/workspace/team")[1]["workers"])
+        self.assertEqual(len(set(shown)), 5)
+        self.assertEqual(sum(name in ("Griffon", "Kraken") for name in shown), 2)
+        self.assertTrue(all(name.split()[-1] in ("2", "3") for name in shown if " " in name), shown)
 
     def test_global_handoff_project_rooms_and_claims(self):
         first,second="/p/cursed-lands/api/","/p/demiurges/api/"

@@ -5,6 +5,8 @@ import contextlib
 import json
 import re
 import sqlite3
+import zlib
+from pathlib import Path
 
 from .boardlib import BoardError, Conflict, utc_now
 
@@ -22,9 +24,19 @@ def handle(value):
     return value.lower()
 
 
+CREATURES = Path(__file__).with_name("creatures.json")
+DISPLAY_LIMIT = 40
+
+
+def creature_names():
+    return json.loads(CREATURES.read_text(encoding="utf-8"))["names"]
+
+
 class Team:
-    def __init__(self, board, path=None):
+    def __init__(self, board, path=None, display_names=False):
         self.board = board
+        # The workspace team gives every worker a friendly display name beside its handle.
+        self.display_names = display_names
         self.path = path or board.data.parent / "team.sqlite3"
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
@@ -61,11 +73,58 @@ class Team:
             db.row_factory = sqlite3.Row
             yield db
 
+    def names(self, db):
+        """Every worker's display name. A worker without one gets a creature name nobody else has."""
+        db.execute("CREATE TABLE IF NOT EXISTS worker_names (name TEXT PRIMARY KEY, display TEXT NOT NULL, "
+                   "chosen INTEGER NOT NULL DEFAULT 0)")
+        names = dict(db.execute("SELECT name, display FROM worker_names"))
+        missing = [row[0] for row in db.execute("SELECT name FROM workers ORDER BY seen, name") if row[0] not in names]
+        if missing:
+            pool = creature_names()
+            taken = {display.lower() for display in names.values()}
+            for worker in missing:
+                start = zlib.crc32(worker.encode()) % len(pool)
+                display = next((pool[(start + i) % len(pool)] for i in range(len(pool))
+                                if pool[(start + i) % len(pool)].lower() not in taken), None)
+                round_ = 2
+                while display is None:
+                    display = next((f"{n} {round_}" for n in pool[start:] + pool[:start]
+                                    if f"{n} {round_}".lower() not in taken), None)
+                    round_ += 1
+                db.execute("INSERT OR IGNORE INTO worker_names(name, display) VALUES(?, ?)", (worker, display))
+                names[worker] = display
+                taken.add(display.lower())
+        return names
+
+    def rename(self, author, body):
+        """Give a worker a display name of the owner's choice; an empty name brings back a creature name."""
+        target = handle(body.get("name"))
+        display = body.get("display", "")
+        if not isinstance(display, str) or len(display.strip()) > DISPLAY_LIMIT or "\n" in display:
+            raise BoardError(f"A display name is one line of up to {DISPLAY_LIMIT} characters")
+        display = " ".join(display.split())
+        with self.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM workers WHERE name=?", (target,)).fetchone():
+                raise BoardError("No worker with that handle has joined")
+            names = self.names(db)
+            if not display:
+                db.execute("DELETE FROM worker_names WHERE name=?", (target,))
+                return {"name": target, "display": self.names(db)[target]}
+            if any(other != target and shown.lower() == display.lower() for other, shown in names.items()):
+                raise Conflict(f"Another worker is already called {display}")
+            db.execute("INSERT INTO worker_names(name, display, chosen) VALUES(?, ?, 1) ON CONFLICT(name) "
+                       "DO UPDATE SET display=excluded.display, chosen=1", (target, display))
+        return {"name": target, "display": display, "by": author}
+
     def snapshot(self):
         with self.connection() as db:
             workers = [dict(row) for row in db.execute("SELECT * FROM workers ORDER BY name")]
+            names = self.names(db) if self.display_names else {}
             for worker in workers:
                 worker["doing"] = self.latest_step(db, worker["name"])
+                if names:
+                    worker["display"] = names.get(worker["name"], worker["name"])
             recent = [self.message(row) for row in db.execute("SELECT * FROM messages ORDER BY id DESC LIMIT 100")]
         return {"workers": workers, "messages": recent[::-1]}
 
@@ -224,9 +283,14 @@ class Team:
             return self.messages(query)
         if method == "GET" and parts == ["activity"]:
             return self.log(query)
-        if method != "POST" or parts not in (["join"], ["messages"], ["claim"], ["release"], ["release-stale"], ["activity"]):
+        allowed = [["join"], ["messages"], ["claim"], ["release"], ["release-stale"], ["activity"]]
+        if self.display_names:
+            allowed.append(["rename"])
+        if method != "POST" or parts not in allowed:
             raise BoardError("Unknown team operation")
         body = payload()
+        if parts == ["rename"]:  # the owner renames workers without joining as one
+            return self.rename(handle(body["worker"]) if body.get("worker") else "", body)
         author = handle(body.get("worker"))
         if parts == ["join"]:
             return self.register(author, body.get("kind", "agent"))

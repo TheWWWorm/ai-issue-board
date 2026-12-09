@@ -9,21 +9,19 @@
     <lab-icon name="plus" />New issue
   </button>
 </div>
-<div class="metrics">
+<ul class="stats" aria-label="Project summary">
   @for (m of metrics(); track m.title) {
-    <div class="metric">
-      <div class="metric-top">
-        @if (m.title === 'Awaiting answer') {
-          <a href="#questions">{{ m.title }}</a>
-        } @else {
-          <span>{{ m.title }}</span>
-        }
-        <span class="tile"><lab-icon [name]="m.icon" /></span>
-      </div>
+    <li>
+      <lab-icon [name]="m.icon" />
       <strong>{{ m.value }}</strong>
-    </div>
+      @if (m.title === 'Awaiting answer') {
+        <a href="#questions">{{ m.title }}</a>
+      } @else {
+        <span>{{ m.title }}</span>
+      }
+    </li>
   }
-</div>
+</ul>
 <section class="workspace">
   <div class="controls">
     <div class="seg" aria-label="View layout">
@@ -142,9 +140,9 @@
   @if (layout() === 'board') {
     <div class="lanes" [class.single]="stage()">
       @for (c of columns(); track c.name) {
-        <section class="lane" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
+        <section class="lane" [class.empty-lane]="!c.tasks.length" (dragover)="$event.preventDefault()" (drop)="drop($event, c.state)">
           <header>
-            <span [class]="'dot ' + c.state"></span>
+            <lab-icon [class]="'dot ' + c.state" [name]="stageIcons[c.state]" />
             <h2>{{ c.name }}</h2>
             <span class="badge">{{ c.tasks.length }}</span>
           </header>
@@ -158,43 +156,49 @@
               <span class="card-meta"
                 ><span class="code">{{ t.id }}</span>
                 @if (t.priority) {
-                  <span [class]="'prio p' + t.priority">P{{ t.priority }}</span>
+                  <span [class]="'prio p' + t.priority"
+                    ><lab-icon [name]="priorityIcons[t.priority]" />P{{ t.priority }}</span
+                  >
                 }
               </span>
-              <strong>{{ t.title }}</strong><span class="chips"
-                ><span class="type" [attr.data-kind]="t.type">{{ t.type }}</span>
-                @if (store.pendingByIssue().get(t.id)) {
-                  <span class="waiting">Needs answer</span>
-                }
-                @if (t.area) {
-                  <span class="area">{{ t.area }}</span>
-                }
-              </span>
+              <strong [title]="t.title">{{ t.title }}</strong>
               <span class="card-foot"
-                ><span class="person">
-                  @if (t.worker) {
-                    <span class="avatar mini">{{ t.worker.slice(0, 2).toUpperCase() }}</span>{{
-                      t.worker
-                    }}
-                  } @else {
-                    <lab-icon name="circle-user-round" />Unclaimed
+                ><span class="chips"
+                  ><span class="type" [attr.data-kind]="t.type"
+                    ><lab-icon [name]="typeIcon(t.type)" />{{ t.type }}</span
+                  >
+                  @if (store.pendingByIssue().get(t.id)) {
+                    <span class="waiting"><lab-icon name="message-circle-question" />Needs answer</span>
+                  }
+                  @if (t.area) {
+                    <span class="area">{{ t.area }}</span>
                   }
                 </span>
-                @if (t.has_fix) {
-                  <span class="note-count" title="A fix record answers this finding"
-                    ><lab-icon name="wrench" />Fix record</span
-                  >
-                }
-                @if (t.notes_count) {
-                  <span class="note-count"
-                    ><lab-icon name="message-square" />{{ t.notes_count }}</span
-                  >
-                }
-                @if (t.images_count) {
-                  <span class="note-count" [attr.aria-label]="t.images_count + ' attachments'"
-                    ><lab-icon name="image" />{{ t.images_count }}</span
-                  >
-                }
+                <span class="counts">
+                  @if (t.has_fix) {
+                    <span class="note-count" title="A fix record answers this finding"
+                      ><lab-icon name="wrench" />Fix record</span
+                    >
+                  }
+                  @if (t.notes_count) {
+                    <span class="note-count" [attr.aria-label]="t.notes_count + ' notes'"
+                      ><lab-icon name="message-square" />{{ t.notes_count }}</span
+                    >
+                  }
+                  @if (t.images_count) {
+                    <span class="note-count" [attr.aria-label]="t.images_count + ' attachments'"
+                      ><lab-icon name="image" />{{ t.images_count }}</span
+                    >
+                  }
+                  @if (t.worker) {
+                    <span class="person" [title]="'Claimed by ' + store.displayName(t.worker)"
+                      ><span class="avatar mini">{{ initials(t.worker) }}</span
+                      ><span class="person-name">{{ store.displayName(t.worker) }}</span></span
+                    >
+                  } @else {
+                    <span class="person unclaimed"><lab-icon name="circle-user-round" />Unclaimed</span>
+                  }
+                </span>
               </span>
             </button>
           } @empty {
@@ -213,8 +217,10 @@
           <tr>
             <th>Issue</th>
             <th>Stage</th>
-            <th>Worker</th>
             <th>Priority</th>
+            <th>Type</th>
+            <th>Worker</th>
+            <th>Updated</th>
           </tr>
         </thead>
         <tbody>
@@ -225,9 +231,36 @@
                   <small class="code">{{ t.id }}</small>{{ t.title }}
                 </button>
               </td>
-              <td>{{ labels[t.status] }}</td>
-              <td>{{ t.worker || 'Unclaimed' }}</td>
-              <td>{{ t.priority ? 'P' + t.priority : '—' }}</td>
+              <td>
+                <span class="stage" [attr.data-stage]="t.status"
+                  ><lab-icon [name]="stageIcons[t.status]" />{{ labels[t.status] }}</span
+                >
+              </td>
+              <td>
+                @if (t.priority) {
+                  <span [class]="'prio p' + t.priority"
+                    ><lab-icon [name]="priorityIcons[t.priority]" />P{{ t.priority }}</span
+                  >
+                } @else {
+                  <span class="muted">—</span>
+                }
+              </td>
+              <td>
+                <span class="type"><lab-icon [name]="typeIcon(t.type)" />{{ t.type }}</span>
+              </td>
+              <td>
+                @if (t.worker) {
+                  <span class="person"
+                    ><span class="avatar mini">{{ initials(t.worker) }}</span
+                    >{{ store.displayName(t.worker) }}</span
+                  >
+                } @else {
+                  <span class="muted">Unclaimed</span>
+                }
+              </td>
+              <td>
+                <time [attr.datetime]="t.updated">{{ t.updated | date: 'MMM d' }}</time>
+              </td>
             </tr>
           }
         </tbody>

@@ -12,7 +12,7 @@ from .commands import Commands
 class Workspace:
     def __init__(self, board, directory=None, additional=()):
         self.directory = Path(directory or board.data.parent / ".workspace").resolve()
-        self.chat = Team(self, path=self.directory / "workspace.sqlite3")
+        self.chat = Team(self, path=self.directory / "workspace.sqlite3", display_names=True)
         self.lock = threading.RLock()
         self.hosted = {}
         self.question_counts = {}

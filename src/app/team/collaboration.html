@@ -21,12 +21,30 @@
       <article class="panel" [class.watching]="watching().has(w.name)">
         <div class="line">
           <div class="row">
-            <span class="avatar">{{ w.name.slice(0, 2).toUpperCase() }}</span><strong>{{
-              w.name
-            }}</strong>
+            <span class="avatar">{{ initials(store.displayName(w.name)) }}</span
+            ><span class="who"
+              ><strong>{{ store.displayName(w.name) }}</strong
+              ><small class="code">{{ w.name }}</small></span
+            >
           </div>
           <span class="pill">{{ w.kind }}</span>
         </div>
+        <details class="rename">
+          <summary>Rename</summary>
+          <form class="row" (ngSubmit)="rename(w.name, newName.value)">
+            <label class="field"
+              >Display name for {{ w.name }}<input
+                #newName
+                name="display"
+                maxlength="40"
+                [value]="store.displayName(w.name)"
+            /></label>
+            <button [disabled]="busy">Save name</button>
+            <button type="button" [disabled]="busy" (click)="rename(w.name, '')">
+              Use a creature name
+            </button>
+          </form>
+        </details>
         <p class="seen">Last active {{ w.seen | date: 'short' }}</p>
         @if (w.now) {
           <p class="now">
@@ -112,10 +130,12 @@
       @for (m of messages(); track m.id) {
         <article class="panel">
           <div class="row">
-            <span class="avatar mini">{{ m.author.slice(0, 2).toUpperCase() }}</span><strong>{{
-              m.author
-            }}</strong
-            ><time>{{ m.at | date: 'medium' }}</time>
+            <span class="avatar mini">{{ initials(store.displayName(m.author)) }}</span
+            ><strong>{{ store.displayName(m.author) }}</strong>
+            @if (store.displayName(m.author) !== m.author) {
+              <small class="code">{{ m.author }}</small>
+            }
+            <time>{{ m.at | date: 'medium' }}</time>
           </div>
           <p class="preserve message">
             <lab-references [text]="m.text" [projectsOnly]="global()" />
@@ -149,7 +169,9 @@
         >Recipient<select name="recipient" [(ngModel)]="recipient">
           <option value="">Everyone</option>
           @for (w of source().workers; track w.name) {
-            <option>{{ w.name }}</option>
+            <option [value]="w.name">
+              {{ store.displayName(w.name) === w.name ? w.name : store.displayName(w.name) + ' (' + w.name + ')' }}
+            </option>
           }
         </select></label
       >

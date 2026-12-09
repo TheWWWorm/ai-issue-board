@@ -1,12 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Store } from '../store';
 import { Icon } from '../icon';
-import { lanes, labels, Task } from '../models';
+import { initials, lanes, labels, priorityIcons, stageIcons, Task, typeIcon } from '../models';
 
 @Component({
   selector: 'lab-task-board',
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, DatePipe, Icon],
   templateUrl: './task-board.html',
   styleUrl: './task-board.css',
 })
@@ -27,6 +28,10 @@ export class TaskBoard {
   readonly layout = signal('board');
   readonly limit = signal(36);
   readonly labels = labels;
+  readonly stageIcons = stageIcons;
+  readonly priorityIcons = priorityIcons;
+  readonly typeIcon = typeIcon;
+  readonly initials = initials;
   readonly areas = computed(() =>
     [
       ...new Set(

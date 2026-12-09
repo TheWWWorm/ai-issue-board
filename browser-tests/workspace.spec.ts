@@ -333,7 +333,7 @@ test('paste screenshots and text in the issue editor, drop into notes and keep e
   await page.goto(host);
   await page.getByRole('button', { name: 'New issue' }).click();
   const dialog = page.locator('lab-task-dialog').getByRole('region');
-  expect((await dialog.boundingBox())!.width).toBe(640);
+  expect((await dialog.boundingBox())!.width).toBe(720);
   await page.getByLabel('Title', { exact: true }).fill('Screenshot from clipboard');
   const body = page.getByLabel('Description', { exact: true });
   await body.focus();
@@ -1011,4 +1011,50 @@ test('the workers page asks an agent on another machine to set up a worker', asy
   ).json();
   expect(commands[0].author).toBe('morgan');
   expect(commands[0].text).toContain('worker_setup tool');
+});
+
+test('workers carry creature names the owner can rename, and stages show their icons', async ({
+  page,
+  host,
+}) => {
+  await page.request.post(host + '/api/team/join', {
+    data: { worker: 'office-pc-claude', kind: 'agent' },
+  });
+  await page.goto(host);
+  await expect(page.locator('.lane .dot.new')).toHaveCSS('mask-image', /circle-dashed\.svg/);
+  await expect(page.locator('.lane .dot.verified')).toHaveCSS('mask-image', /package-check\.svg/);
+  await page.getByRole('link', { name: 'Workers', exact: true }).click();
+  const card = page.locator('.workers article').filter({ hasText: 'office-pc-claude' });
+  const name = card.locator('.who strong');
+  await expect(name).not.toHaveText('office-pc-claude');
+  await expect(name).not.toHaveText('');
+  await card.getByText('Rename', { exact: true }).click();
+  await card.getByLabel('Display name for office-pc-claude').fill('Office Kraken');
+  await card.getByRole('button', { name: 'Save name' }).click();
+  await expect(name).toHaveText('Office Kraken');
+  await page.reload();
+  await expect(name).toHaveText('Office Kraken');
+  await card.getByText('Rename', { exact: true }).click();
+  await card.getByRole('button', { name: 'Use a creature name' }).click();
+  await expect(name).not.toHaveText('Office Kraken');
+});
+
+test('a question puts its answer beside the context on a wide screen and below it on a phone', async ({
+  page,
+  host,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(host);
+  await page.getByRole('link', { name: /^Questions/ }).click();
+  const question = page.locator('article.question').first();
+  const box = async (selector: string) => (await question.locator(selector).boundingBox())!;
+  let main = await box('.q-main'),
+    answer = await box('.q-answer');
+  expect(answer.x).toBeGreaterThanOrEqual(main.x + main.width);
+  expect(Math.abs(answer.y - main.y)).toBeLessThan(2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  main = await box('.q-main');
+  answer = await box('.q-answer');
+  expect(answer.y).toBeGreaterThanOrEqual(main.y + main.height);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

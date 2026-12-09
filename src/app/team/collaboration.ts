@@ -1,7 +1,7 @@
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
-import { labels, Message, Task } from '../models';
+import { initials, labels, Message, Task } from '../models';
 import { References } from '../references';
 import { Store } from '../store';
 import { Attachments } from '../tasks/attachments';
@@ -145,6 +145,16 @@ export class Collaboration {
   recipient = '';
   item = '';
   busy = false;
+  readonly initials = initials;
+  async rename(name: string, display: string) {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await this.store.change('POST', 'workspace/team/rename', { name, display });
+    } finally {
+      this.busy = false;
+    }
+  }
   private retry: { signature: string; id: string } | null = null;
   async send() {
     if (this.busy || (!this.text.trim() && !this.pictures.length)) return;

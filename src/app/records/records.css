@@ -1,5 +1,110 @@
 .question {
   border-inline-start: 4px solid var(--line);
+  padding: 14px 18px;
+  display: grid;
+  gap: 8px;
+}
+.questions {
+  display: grid;
+  gap: 12px;
+}
+.q-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.q-toolbar select {
+  padding: 5px 8px;
+  margin-left: 6px;
+}
+.q-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+}
+.q-head .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.reply-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.question h2 {
+  font-size: 17px;
+  line-height: 1.35;
+  letter-spacing: -0.2px;
+}
+/* The context and thread read on the left; the answer sits beside them instead of below. */
+.q-body {
+  display: grid;
+  gap: 12px 24px;
+  align-items: start;
+}
+@container board (min-width: 860px) {
+  .q-body.answering {
+    grid-template-columns: minmax(0, 1.7fr) minmax(300px, 1fr);
+  }
+}
+.q-main {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.context {
+  max-width: 85ch;
+}
+.q-answer {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.q-answer form {
+  max-width: none;
+}
+.options {
+  display: grid;
+  gap: 6px;
+}
+.options button {
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 550;
+  padding: 8px 10px;
+}
+.q-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.thread {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.reply {
+  display: flex;
+  gap: 10px;
+}
+.reply > div {
+  min-width: 0;
+}
+.reply p {
+  margin-top: 2px;
+}
+.q-actions {
+  justify-content: space-between;
+  font-size: 13px;
 }
 .question[data-state='open'] {
   border-inline-start-color: #c2943d;
@@ -22,7 +127,7 @@
   margin-right: 4px;
 }
 .entries {
-  margin-top: 15px;
+  margin-top: 12px;
 }
 .stack form {
   max-width: 640px;

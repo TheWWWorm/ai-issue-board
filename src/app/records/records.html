@@ -74,109 +74,147 @@
 }
 @switch (view()) {
   @case ('questions') {
-    <label
-      >Show
-      <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
-        <option value="open">Waiting for answer ({{ counts().open }})</option>
-        <option value="answered">Answered ({{ counts().answered }})</option>
-        <option value="closed">Closed ({{ counts().closed }})</option>
-        <option value="">All questions</option>
-      </select></label
-    >
-    <div class="stack entries">
+    <div class="q-toolbar">
+      <label
+        >Show
+        <select [ngModel]="filter()" (ngModelChange)="filter.set($event)">
+          <option value="open">Waiting for answer ({{ counts().open }})</option>
+          <option value="answered">Answered ({{ counts().answered }})</option>
+          <option value="closed">Closed ({{ counts().closed }})</option>
+          <option value="">All questions</option>
+        </select></label
+      >
+      <span class="muted">{{ questions().length }} shown, newest first</span>
+    </div>
+    <div class="entries questions">
       @for (q of questions(); track q.id) {
-        <article class="panel stack question" [attr.data-state]="q.state">
-          <div class="line">
-            <span class="code">{{ q.id }}</span><span class="pill state">{{
-              states[q.state]
-            }}</span>
-          </div>
+        <article class="panel question" [attr.data-state]="q.state">
+          <header class="q-head">
+            <span class="pill state"
+              ><lab-icon [name]="questionIcons[q.state]" />{{ states[q.state] }}</span
+            >
+            <span class="code">{{ q.id }}</span>
+            @if (q.asked_by) {
+              <span class="muted"
+                >asked by {{ q.asked_by }}
+                @if (q.asked_at) {
+                  · <time [attr.datetime]="q.asked_at">{{ q.asked_at | date: 'MMM d, HH:mm' }}</time>
+                }
+              </span>
+            }
+            @if (q.replies.length) {
+              <span class="muted reply-count"
+                ><lab-icon name="message-square" />{{ q.replies.length }}</span
+              >
+            }
+          </header>
           <h2><lab-references [text]="q.title" /></h2>
-          <p class="preserve"><lab-references [text]="q.context" /></p>
-          @if (q.items.length) {
-            <div class="related">
-              <h3>Related issues</h3>
-              @for (id of q.items; track id) {
-                <a [href]="store.issueUrl(id)" (click)="store.followIssue($event, id)"
-                  ><b>{{ id }}</b> {{ store.byId().get(id)?.title }}</a
-                >
+          <div class="q-body" [class.answering]="q.state !== 'closed'">
+            <div class="q-main">
+              @if (q.context) {
+                <p class="preserve context"><lab-references [text]="q.context" /></p>
               }
-            </div>
-          }
-          @for (l of q.links; track $index) {
-            <a [href]="evidenceUrl(l.url)" target="_blank" rel="noopener">{{ l.title || l.url }}</a>
-          }
-          <lab-attachments [enabled]="false" [files]="q.images" label="Question attachment" />
-          @for (r of q.replies; track $index) {
-            <div>
-              <strong>{{ r.by }}</strong> <time>{{ r.at | date: 'medium' }}</time>
-              <p class="preserve"><lab-references [text]="r.text" /></p>
-              <lab-attachments
-                [enabled]="false"
-                [files]="r.images || []"
-                label="Reply attachment"
-              />
-            </div>
-          }
-          @if (q.state !== 'closed') {
-            <form class="stack" (ngSubmit)="!replyUpload.pending() && answer(q.id)">
-              @if (q.options.length) {
-                <div class="row options" role="group" aria-label="Answer with a suggestion">
-                  @for (option of q.options; track $index) {
-                    <button
-                      type="button"
-                      [disabled]="busy || replyUpload.pending()"
-                      (click)="answer(q.id, true, option)"
+              @if (q.items.length) {
+                <div class="related">
+                  <h3>Related issues</h3>
+                  @for (id of q.items; track id) {
+                    <a [href]="store.issueUrl(id)" (click)="store.followIssue($event, id)"
+                      ><b>{{ id }}</b> {{ store.byId().get(id)?.title }}</a
                     >
-                      {{ option }}
-                    </button>
                   }
                 </div>
               }
-              <lab-attachments
-                #replyUpload
-                [files]="replyFiles[q.id] || []"
-                (filesChange)="replyFiles[q.id] = $event"
-              >
-                <label class="field"
-                  >Owner reply<textarea
-                    rows="3"
-                    name="reply"
-                    [(ngModel)]="reply[q.id]"
-                  ></textarea></label
-              ></lab-attachments>
-              <div class="row">
+              @if (q.links.length) {
+                <div class="q-links">
+                  @for (l of q.links; track $index) {
+                    <a [href]="evidenceUrl(l.url)" target="_blank" rel="noopener">{{
+                      l.title || l.url
+                    }}</a>
+                  }
+                </div>
+              }
+              <lab-attachments [enabled]="false" [files]="q.images" label="Question attachment" />
+              @if (q.replies.length) {
+                <ol class="thread">
+                  @for (r of q.replies; track $index) {
+                    <li class="reply">
+                      <span class="avatar mini" aria-hidden="true">{{ initials(r.by || '?') }}</span>
+                      <div>
+                        <strong>{{ r.by }}</strong> <time>{{ r.at | date: 'medium' }}</time>
+                        <p class="preserve"><lab-references [text]="r.text" /></p>
+                        <lab-attachments
+                          [enabled]="false"
+                          [files]="r.images || []"
+                          label="Reply attachment"
+                        />
+                      </div>
+                    </li>
+                  }
+                </ol>
+              }
+            </div>
+            <div class="q-answer">
+              @if (q.state !== 'closed') {
+                <form class="stack" (ngSubmit)="!replyUpload.pending() && answer(q.id)">
+                  @if (q.options.length) {
+                    <div class="options" role="group" aria-label="Answer with a suggestion">
+                      @for (option of q.options; track $index) {
+                        <button
+                          type="button"
+                          [disabled]="busy || replyUpload.pending()"
+                          (click)="answer(q.id, true, option)"
+                        >
+                          {{ option }}
+                        </button>
+                      }
+                    </div>
+                  }
+                  <lab-attachments
+                    #replyUpload
+                    [files]="replyFiles[q.id] || []"
+                    (filesChange)="replyFiles[q.id] = $event"
+                  >
+                    <label class="field"
+                      >Owner reply<textarea
+                        rows="3"
+                        name="reply"
+                        [(ngModel)]="reply[q.id]"
+                      ></textarea></label
+                  ></lab-attachments>
+                  <div class="row">
+                    <button
+                      class="primary"
+                      [disabled]="
+                        busy ||
+                        replyUpload.pending() ||
+                        (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
+                      "
+                    >
+                      Send reply
+                    </button>
+                    <button
+                      type="button"
+                      (click)="answer(q.id, false)"
+                      [disabled]="
+                        busy ||
+                        replyUpload.pending() ||
+                        (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
+                      "
+                    >
+                      Add question note
+                    </button>
+                  </div>
+                </form>
+              }
+              <div class="row q-actions">
                 <button
-                  [disabled]="
-                    busy ||
-                    replyUpload.pending() ||
-                    (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
-                  "
+                  class="quiet"
+                  (click)="store.change('PATCH', 'questions/' + q.id, { closed: q.state !== 'closed' })"
                 >
-                  Send reply
-                </button>
-                <button
-                  type="button"
-                  (click)="answer(q.id, false)"
-                  [disabled]="
-                    busy ||
-                    replyUpload.pending() ||
-                    (!reply[q.id]?.trim() && !replyFiles[q.id]?.length)
-                  "
-                >
-                  Add question note
-                </button>
+                  {{ q.state === 'closed' ? 'Reopen' : 'Close question' }}</button
+                ><a href="classic#questions">Open in classic board ↗</a>
               </div>
-            </form>
-          }
-          <div class="row">
-            <button
-              (click)="store.change('PATCH', 'questions/' + q.id, { closed: q.state !== 'closed' })"
-            >
-              {{ q.state === 'closed' ? 'Reopen' : 'Close question' }}</button><a
-              href="classic#questions"
-              >Open in classic board ↗</a
-            >
+            </div>
           </div>
         </article>
       } @empty {

@@ -5,6 +5,7 @@ import { Attachments } from '../tasks/attachments';
 import { recordLink, References } from '../references';
 import { Store } from '../store';
 import { Icon } from '../icon';
+import { initials, questionIcons } from '../models';
 interface Event {
   at: string;
   actor: string;
@@ -25,6 +26,8 @@ export class Records {
     [this.store.board()?.rev, this.store.team().messages.at(-1)?.id].join('/'),
   );
   readonly filter = signal('open');
+  readonly questionIcons = questionIcons;
+  readonly initials = initials;
   readonly questions = computed(() =>
     (this.store.board()?.questions ?? [])
       .filter((q) => !this.filter() || q.state === this.filter())

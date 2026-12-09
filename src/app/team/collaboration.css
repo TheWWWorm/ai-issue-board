@@ -86,3 +86,19 @@
     grid-row: 1;
   }
 }
+.who {
+  display: grid;
+  line-height: 1.25;
+}
+.who small {
+  font-weight: 500;
+}
+.rename summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.rename form {
+  margin-top: 8px;
+  align-items: end;
+}

@@ -321,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.workspace.create(data.get("name"), data.get("prefix","TASK"))
             if action[:1] == ["commands"]:
                 return self.workspace.commands.route(method, action[1:], query, self.team_payload)
-            if action in (["team"], ["team","messages"], ["team","join"]):
+            if action in (["team"], ["team","messages"], ["team","join"], ["team","rename"]):
                 return self.workspace.conversation(method, action[1:], query, self.team_payload)
             return self.json({"error":"Unknown workspace operation"},404)
         if parts[:2] == ["api", "team"]:
