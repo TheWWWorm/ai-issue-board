@@ -114,7 +114,7 @@
             <span>opened <time [attr.datetime]="t.created">{{ t.created | date: 'mediumDate' }}</time></span>
           }
           @if (t.updated) {
-            <span>updated <time [attr.datetime]="t.updated">{{ t.updated | date: 'medium' }}</time></span>
+            <span>updated <time [attr.datetime]="t.updated">{{ t.updated | date: 'MMM d, y, HH:mm:ss' }}</time></span>
           }
           @if (t.url) {
             <a [href]="t.url" target="_blank" rel="noopener">Open issue on GitHub ↗</a>
@@ -240,7 +240,7 @@
               <div class="note-body">
               <header class="byline">
                 <strong [title]="n.by">{{ store.displayName(n.by) }}</strong><time [attr.datetime]="n.at">{{
-                  n.at | date: 'medium'
+                  n.at | date: 'MMM d, y, HH:mm:ss'
                 }}</time>
               </header>
               <p class="preserve">{{ n.text }}</p>
@@ -278,7 +278,7 @@
             <div class="note">
               <header class="byline">
                 <strong>{{ comment.author }}</strong><time [attr.datetime]="comment.at">{{
-                  comment.at | date: 'medium'
+                  comment.at | date: 'MMM d, y, HH:mm:ss'
                 }}</time>
               </header>
               <lab-source-content [text]="comment.body" />

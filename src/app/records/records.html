@@ -236,7 +236,7 @@
         <div class="event">
           <span class="avatar mini">{{ initials(store.displayName(e.actor)) }}</span>
           <div>
-            <strong [title]="e.actor">{{ store.displayName(e.actor) }}</strong> <time>{{ e.at | date: 'medium' }}</time>
+            <strong [title]="e.actor">{{ store.displayName(e.actor) }}</strong> <time>{{ e.at | date: 'MMM d, y, HH:mm:ss' }}</time>
             <p class="preserve">{{ e.text }}</p>
             @if (e.item) {
               <button class="link-button code" (click)="store.open(e.item)">{{ e.item }}</button>

@@ -45,7 +45,7 @@
             </button>
           </form>
         </details>
-        <p class="seen">Last active {{ w.seen | date: 'short' }}</p>
+        <p class="seen">Last active {{ w.seen | date: 'MMM d, HH:mm' }}</p>
         @if (w.now) {
           <p class="now">
             <span class="now-label">Latest step</span>
@@ -53,7 +53,7 @@
               <span class="code">{{ w.now.item }}</span>
             }
             {{ w.now.text }}
-            <time [attr.datetime]="w.now.at">{{ w.now.at | date: 'shortTime' }}</time>
+            <time [attr.datetime]="w.now.at">{{ w.now.at | date: 'HH:mm' }}</time>
           </p>
         }
         <button
@@ -135,7 +135,7 @@
             @if (store.displayName(m.author) !== m.author) {
               <small class="code">{{ m.author }}</small>
             }
-            <time>{{ m.at | date: 'medium' }}</time>
+            <time>{{ m.at | date: 'MMM d, y, HH:mm:ss' }}</time>
           </div>
           <p class="preserve message">
             <lab-references [text]="m.text" [projectsOnly]="global()" />

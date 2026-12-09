@@ -510,7 +510,9 @@ test('resolved findings show their fix record and open repository evidence on Gi
   await page.goto(host + '/?issue=' + finding.id);
   const dialog = page.locator('lab-task-dialog').getByRole('region');
   await expect(dialog.getByRole('heading', { name: 'Fix record · Audit fixes' })).toBeVisible();
-  await expect(dialog.getByText('Preserve the previous version in', { exact: false })).toBeVisible();
+  await expect(
+    dialog.getByText('Preserve the previous version in', { exact: false }),
+  ).toBeVisible();
   await expect(dialog.getByRole('link', { name: 'a1b2c3d' })).toHaveAttribute(
     'href',
     repo + '/commit/a1b2c3d',
@@ -939,7 +941,13 @@ test('the workers page shows a live activity log of what an agent is doing', asy
   const font = await heading.evaluate((el) => {
     const style = getComputedStyle(el);
     const parent = getComputedStyle(el.parentElement!);
-    return [style.fontWeight, style.fontSize, style.lineHeight, style.fontFamily, parent.fontFamily];
+    return [
+      style.fontWeight,
+      style.fontSize,
+      style.lineHeight,
+      style.fontFamily,
+      parent.fontFamily,
+    ];
   });
   expect(font.slice(0, 3)).toEqual(['600', '12px', '19.2px']);
   expect(font[3]).toContain('monospace');
@@ -960,9 +968,9 @@ test('the author filter lists distinct authors and combines with other filters',
     ['Filed by ada two', 'ada', 'task'],
     ['Filed by grace', 'grace', 'bug'],
   ])
-    expect(
-      (await page.request.post(host + '/api/items', { data: { title, by, type } })).ok(),
-    ).toBe(true);
+    expect((await page.request.post(host + '/api/items', { data: { title, by, type } })).ok()).toBe(
+      true,
+    );
   await page.goto(host);
   await page.getByRole('button', { name: 'List', exact: true }).click();
   await page.getByRole('button', { name: 'Filters', exact: true }).click();
@@ -982,11 +990,16 @@ test('the author filter lists distinct authors and combines with other filters',
   await expect(page.locator('tbody tr').filter({ hasText: 'Filed by' })).toHaveCount(3);
 });
 
-test('the workers page asks an agent on another machine to set up a worker', async ({ host, page }) => {
+test('the workers page asks an agent on another machine to set up a worker', async ({
+  host,
+  page,
+}) => {
   await page.addInitScript(() => localStorage.setItem('issue-lab.worker', 'morgan'));
   await page.goto(host);
   const api = new URL('api/', page.url()).href;
-  await page.request.post(api + 'workspace/team/join', { data: { worker: 'morgan', kind: 'human' } });
+  await page.request.post(api + 'workspace/team/join', {
+    data: { worker: 'morgan', kind: 'human' },
+  });
   await page.request.post(api + 'workspace/team/join', {
     data: { worker: 'office-pc-claude', kind: 'agent' },
   });
@@ -1055,4 +1068,37 @@ test('a question keeps one readable column with its reply actions on the attach 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(question.getByRole('button', { name: 'Send reply' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('activity rows line up and every time reads as a 24-hour clock', async ({ page, host }) => {
+  const created = await page.request.post(host + '/api/items', {
+    data: { title: 'Align activity' },
+  });
+  const { id } = await created.json();
+  const text = 'Fixed in abc123.\n' + 'A long explanation of the cause, '.repeat(40);
+  expect(
+    (
+      await page.request.post(host + '/api/items/' + id + '/notes', {
+        data: { by: 'reviewer', text },
+      })
+    ).ok(),
+  ).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(host + '/#activity');
+  const rows = page.locator('.event');
+  await expect(rows.first()).toBeVisible();
+  const boxes = await rows.evaluateAll((all) =>
+    all.map((row) => {
+      const avatar = row.querySelector('.avatar')!.getBoundingClientRect();
+      const body = row.querySelector('.avatar + div')!.getBoundingClientRect();
+      return { width: Math.round(avatar.width), left: Math.round(body.left) };
+    }),
+  );
+  expect(boxes.length).toBeGreaterThan(1);
+  expect(new Set(boxes.map((b) => b.width)).size).toBe(1);
+  expect(new Set(boxes.map((b) => b.left)).size).toBe(1);
+  const times = await page.locator('.event time').allTextContents();
+  expect(times.length).toBeGreaterThan(0);
+  for (const time of times) expect(time).toMatch(/\d{2}:\d{2}:\d{2}$/);
+  expect(times.join(' ')).not.toMatch(/\b[AP]M\b/);
 });

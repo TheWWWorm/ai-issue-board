@@ -126,6 +126,7 @@ small {
   color: var(--muted);
 }
 .avatar {
+  flex: none;
   display: inline-grid;
   place-items: center;
   background: var(--soft);

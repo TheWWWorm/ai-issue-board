@@ -166,8 +166,16 @@ form.panel {
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
 }
+.event:first-child {
+  padding-top: 0;
+}
 .event:last-child {
   border: 0;
+  padding-bottom: 0;
+}
+.event > div {
+  flex: 1;
+  min-width: 0;
 }
 .event time {
   margin-left: 8px;
