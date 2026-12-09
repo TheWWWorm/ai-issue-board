@@ -27,6 +27,17 @@ INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
   wait_for_command or inbox, accept_command, report_progress and finish_command.
   Check inbox when you start, and finish every command you accept.
 - Workspace chat (send_message, read_messages) is visible to every person and agent.
+  read_messages without `after` returns what you have not read yet. Every tool result tells you when a message
+  or command is waiting for you: read and answer it before you go on.
+Working alongside other agents (required):
+- Claim an issue with claim_issue before you work on it, and release_issue when you stop or finish. Setting an
+  issue to active claims it for you. You cannot change the status or text of an issue another worker has claimed:
+  send that worker a message instead (send_message with `to` and `item`).
+- Commit and push small, complete changes often: pull first, push each fix as soon as its checks pass, and never
+  sit on unpushed work. Others build on what is pushed, and small pushes rarely conflict.
+- Talk before you collide. Before changing code, a shared file or a setup step that another worker's claimed
+  issue touches, message that worker. When you push something others must know about (a moved file, a changed
+  command, a new rule), say so with send_message and the issue as `item`. Answer messages addressed to you.
 - Asked to run a worker for a project on your machine: call worker_setup with that project and follow its
   steps. To ask another machine, send_command to its agent: "Set up a worker for project SLUG on your machine:
   call the board's worker_setup tool with project SLUG and follow its steps." worker_recipe and
@@ -146,7 +157,8 @@ TOOLS = [
      "Title, body, type and area are editable on manual issues. Returns changed values or a refusal for each ID.",
      UPDATE_SCHEMA),
     ("add_note", "Add a note (evidence, progress, findings) to an issue.", schema(["project", "id"], project=PROJECT, id=ISSUE, text=S, attachments=ATTACHMENTS)),
-    ("claim_issue", "Reserve one issue for yourself, subject to the worker claim limit.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
+    ("claim_issue", "Reserve one issue for yourself before you work on it, subject to the worker claim limit. "
+     "Required: other workers cannot change the status or text of an issue you claimed.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     ("release_issue", "Give up your claim on an issue and keep its workflow stage.", schema(["project", "id"], project=PROJECT, id=ISSUE)),
     *QUESTION_TOOLS,
     ("release_stale_claim", "Release an idle claim and keep its workflow stage. Use the current worker and claimed_at from the issue.",
@@ -161,7 +173,8 @@ TOOLS = [
      schema(["project"], project=PROJECT)),
     ("send_message", "Post to workspace chat, optionally addressed to a worker or about an issue (project-slug/ID).",
      schema(["text"], text=S, to=S, item=S)),
-    ("read_messages", "Read workspace chat after a message ID (0 for the start).", schema(after=I, to=S)),
+    ("read_messages", "Read workspace chat. Without `after`, returns the messages you have not read yet and marks "
+     "them read; `after` reads from a message ID (0 for the start).", schema(after=I, to=S)),
     ("workers", "Workers (people and agents) who joined the workspace.", schema()),
     ("send_command", "Ask another worker to do something; omit to so any agent can take it. Returns the command with its id.",
      schema(["text"], text=S, to=S, item={"type": "string", "description": "related issue as project-slug/ID"}, request_id=S)),
@@ -295,16 +308,50 @@ class Endpoint:
                 try:
                     worker = args.pop("worker", None) or default_worker
                     self.authorize(name, args)
-                    value = self.call(name, args, self.principal.worker if self.principal else worker)
+                    caller = self.principal.worker if self.principal else worker
+                    value = self.call(name, args, caller)
                     if name == "fetch_attachment":
                         return result(ident, value)
-                    return result(ident, {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False, indent=1)}],
+                    content = [{"type": "text", "text": json.dumps(value, ensure_ascii=False, indent=1)}]
+                    waiting = self.waiting(caller, name)
+                    if waiting:
+                        content.append({"type": "text", "text": waiting})
+                    return result(ident, {"content": content,
                                           "structuredContent": value if isinstance(value, dict) else {"result": value}})
                 except (BoardError, LookupError, ValueError, TypeError) as problem:
                     return result(ident, {"content": [{"type": "text", "text": str(problem)}], "isError": True})
             return error(ident, -32601, f"Method not found: {method}")
         except Exception as problem:  # never drop the connection on a tool bug
             return error(ident, -32603, f"Internal error: {problem}")
+
+    def last_read(self, db, worker):
+        db.execute("CREATE TABLE IF NOT EXISTS message_reads (worker TEXT PRIMARY KEY, message INTEGER NOT NULL)")
+        row = db.execute("SELECT message FROM message_reads WHERE worker=?", (worker,)).fetchone()
+        return row[0] if row else 0
+
+    def waiting(self, worker, tool):
+        """A line telling the caller what waits for it: messages addressed to it and commands for it."""
+        if not worker or tool in ("read_messages", "inbox", "wait_for_command"):
+            return ""
+        me = handle(worker)
+        with self.workspace.chat.connection() as db:
+            known = db.execute("SELECT 1 FROM workers WHERE name=?", (me,)).fetchone()
+            if not known:
+                return ""
+            seen = self.last_read(db, me)
+            messages = db.execute(
+                "SELECT author FROM messages WHERE id > ? AND author != ? AND (recipient = ? OR lower(text) LIKE ?)"
+                # Chat lines mirroring a command's hand-off are covered by the command count.
+                " AND coalesce(request_id, '') NOT LIKE 'command-%' ORDER BY id", (seen, me, me, f"%@{me}%")).fetchall()
+            commands = db.execute("SELECT count(*) FROM commands WHERE state='queued' AND target=?", (me,)).fetchone()[0]
+        parts = []
+        if messages:
+            authors = ", ".join(dict.fromkeys(row[0] for row in messages))
+            parts.append(f"{len(messages)} unread message{'s' if len(messages) > 1 else ''} for you from {authors}: "
+                         "call read_messages")
+        if commands:
+            parts.append(f"{commands} queued command{'s' if commands > 1 else ''} for you: call inbox")
+        return ("Waiting for you on the board: " + "; ".join(parts) + ". Answer before you go on.") if parts else ""
 
     def member(self, worker):
         if self.principal:
@@ -395,16 +442,26 @@ class Endpoint:
                                         priority=a.get("priority"), bundle=a.get("bundle"), by=me, images=a.get("attachments"))
                 return {**board.light(item), "similar": similar_candidates(board, title=item["title"], exclude=item["id"])}
             if name == "update_issue":
-                return update_issues(board, a, me)
+                return update_issues(board, a, me, guard=lambda ident, changes: guard_claim(board, team, ident, changes, me))
             if name == "add_note":
                 return board.light(board.add_note(a["id"], a.get("text", ""), me, a.get("attachments")))
             action = {"claim_issue": "claim", "release_issue": "release", "release_stale_claim": "release-stale"}[name]
             return team.claim(action, me, a["id"], owner=a.get("owner"), claimed_at=a.get("claimed_at"))
         if name == "read_messages":
-            query = {"after": [str(a.get("after", 0))]}
+            me = handle(worker) if worker else ""
+            after = a.get("after")
+            if after is None and me:
+                with ws.chat.connection() as db:
+                    after = self.last_read(db, me)
+            query = {"after": [str(after or 0)]}
             if a.get("to"):
                 query["recipient"] = [handle(a["to"])]
-            return {"messages": ws.conversation("GET", ["messages"], query, dict)}
+            messages = ws.conversation("GET", ["messages"], query, dict)
+            if me and messages and not a.get("to"):
+                with ws.chat.connection() as db:
+                    db.execute("INSERT INTO message_reads VALUES(?, ?) ON CONFLICT(worker) DO UPDATE SET "
+                               "message = max(message, excluded.message)", (me, max(m["id"] for m in messages)))
+            return {"messages": messages}
         me = self.member(worker)
         if name == "send_message":
             body = {"worker": me, "text": a["text"], "recipient": a.get("to", ""), "item": a.get("item", "")}
@@ -498,7 +555,22 @@ def similar_candidates(board, *, id=None, title=None, exclude=None):
     return [{**board.light(items[match["id"]]), **match} for match in matches if match["id"] in items]
 
 
-def update_issues(board, args, actor):
+WORK_FIELDS = {"status", "title", "body", "type", "area"}
+
+
+def guard_claim(board, team, ident, changes, me):
+    """Changing what an issue is or where it stands is work on it: it needs the caller's claim, not someone else's."""
+    if not WORK_FIELDS & changes.keys():
+        return
+    owner = board.item(ident).get("worker") or ""
+    if owner and owner != me:
+        raise BoardError(f"{ident} is claimed by {owner}. Message {owner} (send_message with to={owner!r} and this "
+                         "issue as item) instead of changing it; notes are still welcome.")
+    if not owner and changes.get("status") == "active":
+        team.claim("claim", me, ident)
+
+
+def update_issues(board, args, actor, guard=None):
     batch = "ids" in args
     ids = args.get("ids") if batch else [args.get("id")]
     if (batch and "id" in args or not isinstance(ids, list) or not ids
@@ -525,6 +597,8 @@ def update_issues(board, args, actor):
     results = []
     for ident in dict.fromkeys(ids):
         try:
+            if guard:
+                guard(ident, changes)
             before, after = board.edit_item(ident, actor=actor, **changes)
         except (BoardError, OSError, TypeError) as problem:
             if not batch:

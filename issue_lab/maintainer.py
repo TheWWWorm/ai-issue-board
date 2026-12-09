@@ -41,6 +41,8 @@ BOARD_RULES = """
 - Hand work to a specific worker with send_command only when it needs that worker, for example its machine.
 - If AI Issue Board itself lacks something that would have helped you, file it with create_issue on project
   ai-issue-board.
+- Before you finish, call read_messages: answer what other workers asked you, and say what you changed if it
+  affects their claimed issues.
 - If the request needs the owner's decision, use ask_question on project {project} and change nothing."""
 
 CONFLICT_TASK = """While publishing {about}, {base} moved on, and replaying the change onto it conflicts in:

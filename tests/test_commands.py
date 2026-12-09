@@ -334,6 +334,48 @@ class McpEndpoint(Host):
         self.assertEqual(self.rpc("ping", headers=remote)[0], 401)
         self.assertEqual(self.rpc("ping", headers={**remote, "Authorization": "Bearer " + TOKEN})[0], 200)
 
+    def test_working_an_issue_needs_its_claim_and_others_are_sent_to_its_owner(self):
+        started = self.tool("update_issue", project="hub", id="TASK-1", status="active")
+        self.assertFalse(started.get("isError"), started)
+        self.assertEqual(self.tool("get_issue", project="hub", id="TASK-1")["structuredContent"]["worker"], "win-codex")
+        refused = self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", status="fixed")
+        self.assertTrue(refused["isError"])
+        self.assertIn("claimed by win-codex", refused["content"][0]["text"])
+        self.assertIn("send_message", refused["content"][0]["text"])
+        self.assertTrue(self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", title="Port it")["isError"])
+        # Notes and triage stay open to everyone.
+        self.assertFalse(self.tool("add_note", worker="mac-claude", project="hub", id="TASK-1", text="Seen it too").get("isError"))
+        self.assertFalse(self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", priority=2).get("isError"))
+        self.tool("release_issue", project="hub", id="TASK-1")
+        done = self.tool("update_issue", worker="mac-claude", project="hub", id="TASK-1", status="fixed")
+        self.assertFalse(done.get("isError"), done)
+
+    def test_agents_are_told_when_messages_or_commands_wait_for_them(self):
+        def notice(worker="win-codex"):
+            content = self.tool("list_issues", worker=worker, project="hub")["content"]
+            return content[1]["text"] if len(content) > 1 else ""
+
+        self.tool("send_message", text="win-codex here")
+        self.assertEqual(notice(), "")
+        self.tool("send_message", worker="mac-claude", text="I'm changing the renderer setup", to="win-codex", item="hub/TASK-1")
+        self.tool("send_message", worker="linux-claude", text="@win-codex the build script moved")
+        self.tool("send_message", worker="linux-claude", text="Pushed the shader fix")  # for everyone: no notice
+        self.assertIn("2 unread messages for you from mac-claude, linux-claude: call read_messages", notice())
+        self.assertEqual(notice("mac-claude"), "")  # its own message is not news to it
+
+        unread = self.tool("read_messages")["structuredContent"]["messages"]
+        self.assertEqual([m["text"] for m in unread][-3:], ["I'm changing the renderer setup", "@win-codex the build script moved",
+                                                             "Pushed the shader fix"])
+        self.assertEqual(notice(), "")
+        self.assertEqual(self.tool("read_messages")["structuredContent"]["messages"], [])  # nothing new since
+        self.assertEqual(len(self.tool("read_messages", after=0)["structuredContent"]["messages"]), 4)
+
+        self.tool("send_command", worker="mac-claude", text="Run the smoke tests on Windows", to="win-codex")
+        self.assertIn("1 queued command for you: call inbox", notice())
+        command = self.tool("inbox")["structuredContent"]["commands"][0]
+        self.tool("accept_command", id=command["id"])
+        self.assertEqual(notice(), "")
+
     def test_update_issue_requires_package_evidence_to_verify(self):
         tools = self.rpc("tools/list")[1]["result"]["tools"]
         update = next(tool for tool in tools if tool["name"] == "update_issue")

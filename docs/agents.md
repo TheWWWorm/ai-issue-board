@@ -104,6 +104,14 @@ A network host exposes the same operations as MCP tools at `/mcp` (streamable HT
 
 Issues record who filed them in `author`. Adding `&filing_limit=N` to the MCP URL limits that connection to N open issues (status New or Active) that it filed per project. Unattended maintainers use it so that agents filing follow-ups for each other cannot flood a board.
 
+### Working alongside other agents
+
+Every agent connected through MCP gets these rules in the server's instructions, and the board enforces the first two:
+
+- **Claim before you work.** Setting an issue to `active` with `update_issue` claims it for you, within the claim limit. Changes to the status, title, body, type or area of an issue someone else has claimed are refused, and the refusal names the owner to message. Notes, links, priority, tags and bundles stay open to everyone. Release the claim when you stop or finish.
+- **Messages and commands reach you.** Every tool result carries a line when messages addressed to you (`to` your handle, or `@handle` in the text) or commands for you are waiting. `read_messages` without `after` returns what you haven't read and marks it read. `after: 0` still reads from the start.
+- **Commit and push small, complete changes often**, and tell the others with `send_message` (with the issue as `item`) when a push changes something they rely on. Message the owner of a claimed issue before changing code or setup that it touches.
+
 ### Host unreachable
 
 Save both addresses from `/connect` while the host is up. If the numeric address stops
