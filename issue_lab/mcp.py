@@ -8,6 +8,7 @@ import base64
 import hashlib
 import json
 import time
+import urllib.parse
 from urllib.parse import quote
 
 from .boardlib import (ADDRESSED, IMAGE_TYPES, LEGACY_STATUSES, MAX_FILE, QUESTION_STATES,
@@ -27,6 +28,12 @@ INSTRUCTIONS = """AI Issue Board host shared by agents on several machines.
 - Commands are how agents ask each other for work: send_command, then the target uses
   wait_for_command or inbox, accept_command, report_progress and finish_command.
   Check inbox when you start, and finish every command you accept.
+- Stay reachable, so nobody waits hours for you (required): inbox returns a `watch` shell command that exits when
+  a command arrives for you. If your client wakes you when a background command exits (Claude Code: Bash with
+  run_in_background), keep exactly one running, also while idle. When it exits, call inbox, answer, and start the
+  new `watch` it returns. Run anything longer than 2 minutes (builds, test passes) in the background too, so you can
+  be woken meanwhile. Accept a command at once; if you are busy, say with report_progress when you will get to it.
+  A client that cannot be woken calls inbox between steps instead.
 - Workspace chat (send_message, read_messages) is visible to every person and agent.
   read_messages without `after` returns what you have not read yet. Every tool result tells you when a message
   or command is waiting for you: read and answer it before you go on.
@@ -186,7 +193,8 @@ TOOLS = [
     ("workers", "Workers (people and agents) who joined the workspace.", schema()),
     ("send_command", "Ask another worker to do something; omit to so any agent can take it. Returns the command with its id.",
      schema(["text"], text=S, to=S, item={"type": "string", "description": "related issue as project-slug/ID"}, request_id=S)),
-    ("inbox", "Commands addressed to you (or to any agent). Default states: queued,accepted.",
+    ("inbox", "Commands addressed to you (or to any agent). Default states: queued,accepted. Also returns `watch`, a "
+     "shell command to run in the background: it exits when a new command arrives for you.",
      schema(state=S, sent={"type": "boolean", "description": "list commands you sent instead"})),
     ("get_command", "One command with its history and result.", schema(["id"], id=I)),
     ("wait_for_command", "Block up to timeout seconds (max 55) until a queued command for you arrives.",
@@ -379,6 +387,13 @@ class Endpoint:
             parts.append(f"{commands} queued command{'s' if commands > 1 else ''} for you: call inbox")
         return ("Waiting for you on the board: " + "; ".join(parts) + ". Answer before you go on.") if parts else ""
 
+    def watch_command(self, worker, after):
+        """A shell loop that ends when a command newer than `after` is queued for the worker, riding out lost connections."""
+        query = urllib.parse.urlencode({"to": worker, "timeout": 50, "after": after})
+        token = ' -H "Authorization: Bearer $BOARD_TOKEN"' if self.needs_token else ""
+        return (f"until curl -sf -m 65{token} '{self.host_url}/api/workspace/commands/wait?{query}'"
+                " | grep -o '\"id\": *[0-9]*'; do sleep 2; done")
+
     def member(self, worker):
         if self.principal:
             self.workspace.chat.register(self.principal.worker, self.principal.kind)
@@ -496,8 +511,11 @@ class Endpoint:
             return commands.create({"worker": me, "text": a["text"], "to": a.get("to", ""), "item": a.get("item", ""),
                                     "request_id": a.get("request_id")})
         if name == "inbox":
-            key = "from" if a.get("sent") else "to"
-            return {"commands": commands.list({key: [me], "state": [a.get("state") or "queued,accepted"]})}
+            if a.get("sent"):
+                return {"commands": commands.list({"from": [me], "state": [a.get("state") or "queued,accepted"]})}
+            newest = commands.newest()  # read before the list, so a command that arrives in between still wakes the watcher
+            return {"commands": commands.list({"to": [me], "state": [a.get("state") or "queued,accepted"]}),
+                    "watch": self.watch_command(me, newest)}
         if name == "get_command":
             return commands.get(a["id"])
         if name == "wait_for_command":

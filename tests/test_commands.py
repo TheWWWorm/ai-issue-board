@@ -1,6 +1,9 @@
 import base64
 import io
 import json
+import subprocess
+import shutil
+import os
 import sys
 import tempfile
 import threading
@@ -365,6 +368,26 @@ class McpEndpoint(Host):
         self.tool("claim_issue", project="hub", id="TASK-1")
         self.tool("release_issue", project="hub", id="TASK-1")
         self.assertEqual(issue()["status"], "fixed")
+
+    @unittest.skipUnless(all(shutil.which(tool) for tool in ("bash", "curl", "grep")), "needs bash, curl and grep")
+    def test_the_inbox_watch_command_exits_when_a_command_arrives(self):
+        self.tool("inbox")  # joins
+        self.tool("send_command", worker="mac-claude", to="win-codex", text="An older request")
+        inbox = self.tool("inbox")["structuredContent"]
+        self.assertEqual(len(inbox["commands"]), 1)
+        self.assertNotIn("watch", self.tool("inbox", sent=True)["structuredContent"])
+        watcher = subprocess.Popen(["bash", "-c", inbox["watch"]], stdout=subprocess.PIPE, text=True, start_new_session=True)
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):  # what the inbox listed does not end it, nor do others' commands
+                self.tool("send_command", to="mac-claude", text="For someone else")
+                watcher.wait(1.5)
+            sent = self.tool("send_command", worker="mac-claude", to="win-codex", text="Run the tests")["structuredContent"]
+            out, _ = watcher.communicate(timeout=8)
+        finally:
+            if watcher.poll() is None:
+                os.killpg(watcher.pid, 9)
+                watcher.communicate()
+        self.assertEqual((watcher.returncode, out.split()), (0, ['"id":', str(sent["id"])]))
 
     def test_changed_instructions_reach_connected_agents_once(self):
         def extra(worker):

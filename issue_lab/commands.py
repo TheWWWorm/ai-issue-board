@@ -78,6 +78,11 @@ class Commands:
             rows = db.execute("SELECT * FROM commands WHERE " + " AND ".join(clauses) + " ORDER BY id LIMIT 200", values)
             return [self.shape(row) for row in rows]
 
+    def newest(self):
+        """The highest command id so far, 0 without any."""
+        with self.chat.connection() as db:
+            return db.execute("SELECT coalesce(max(id), 0) FROM commands").fetchone()[0]
+
     def wait(self, query):
         """Long poll: return as soon as the inbox query has something, or [] after the timeout."""
         timeout = min(max(float(query.get("timeout", ["25"])[0]), 0), MAX_WAIT)

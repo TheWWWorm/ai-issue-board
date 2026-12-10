@@ -96,7 +96,8 @@ and `%USERPROFILE%\\.codex\\AGENTS.md`). Replace an older "AI Issue Board" block
 ```markdown
 ## AI Issue Board
 The `aiboard` MCP server connects me to the team's shared board as worker HANDLE.
-- When I start a task, call `inbox`. Accept commands meant for me, report progress, and always
+- When I start a task, call `inbox`, and keep the `watch` command it returns running in the background: it wakes
+  me when a command arrives. Accept commands meant for me, report progress, and always
   `finish_command` with the result (or ok=false with what failed).
 - To hand work to another machine, `send_command` to its worker (see `workers`), or omit `to` for any agent.
   Use `get_command` or `wait_for_command` to follow it.
